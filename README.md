@@ -90,3 +90,7 @@ docker build --build-arg CHATTY_VERSION=0.28 -t docker-chatty .
 
 - The image is based on Debian rather than Alpine because Chatty ships native libraries built for glibc.
 - Fonts including color emojis (Noto) are installed so chat messages render correctly.
+
+## Credits
+
+Chatty itself is developed in the original repository: [chatty/chatty](https://github.com/chatty/chatty). This project only packages it as a Docker image and is not affiliated with the Chatty developers. Please report problems with Chatty itself (rather than with the image) upstream.

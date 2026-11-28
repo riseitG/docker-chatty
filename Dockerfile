@@ -18,3 +18,6 @@ COPY startapp.sh /startapp.sh
 RUN sed -i 's/\r$//' /startapp.sh && chmod 755 /startapp.sh
 
 RUN set-cont-env APP_NAME "Chatty"
+
+# Chatty icon for the browser tab
+RUN install_app_icon.sh "https://raw.githubusercontent.com/chatty/chatty/v0.28/src/chatty/gui/app_main_128.png"

@@ -1,8 +1,8 @@
-name: Chatty-Image bauen
+name: Build Chatty image
 
 on:
   schedule:
-    - cron: '17 3 * * *'   # täglich, Zeit in UTC
+    - cron: '17 3 * * *'   # daily, time in UTC
   push:
     branches: [main]
   workflow_dispatch:
@@ -17,10 +17,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Bei ghcr.io anmelden
+      - name: Log in to ghcr.io
         run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Bauen und hochladen
+      - name: Build and push
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -28,14 +28,14 @@ jobs:
           VERSION=${VERSION#v}
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
 
-          # Beim täglichen Lauf nur bauen, wenn es diese Version noch nicht gibt
+          # On the scheduled run, only build if this version doesn't exist yet
           if [ "$GITHUB_EVENT_NAME" = "schedule" ] && docker manifest inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
-            echo "Version $VERSION ist schon gebaut."
+            echo "Version $VERSION is already built."
             exit 0
           fi
 
           docker buildx create --use
-          # Docker-Manifestformat, damit Unraid Updates zuverlässig erkennt
+          # Docker manifest format so Unraid reliably detects updates
           docker buildx build --pull --provenance=false \
             --build-arg CHATTY_VERSION="$VERSION" \
             -t "$IMAGE:$VERSION" -t "$IMAGE:latest" \

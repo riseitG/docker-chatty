@@ -1,96 +1,127 @@
-# docker-chatty
+# Chatty (Docker / Unraid)
 
-A Docker image for [Chatty](https://github.com/chatty/chatty), the Twitch chat client, that you open in a web browser. It runs the Chatty desktop app inside the container and shows it through a browser-based GUI ([jlesage/baseimage-gui](https://github.com/jlesage/docker-baseimage-gui)), which makes it a good fit for home servers such as Unraid.
+**English** | [Deutsch](README.de.md)
 
-The image rebuilds itself automatically: a GitHub Actions workflow checks every day for a new Chatty release and publishes an updated image to the GitHub Container Registry.
+Docker image for **[Chatty](https://github.com/chatty/chatty)**, the Twitch chat client, that you use in a web browser. The Chatty desktop app runs inside the container and is shown through a browser-based GUI ([jlesage/baseimage-gui](https://github.com/jlesage/docker-baseimage-gui)), which makes it a good fit for home servers such as Unraid.
 
-## Usage
+`ghcr.io/riseitg/docker-chatty:latest` (amd64 and arm64)
+
+## Installation on Unraid
+
+### Option A: Install the template (recommended)
+
+Current Unraid versions no longer have the "Template Repositories" field, so the template file is copied onto the flash drive once:
+
+1. Open the Unraid **Terminal** (`>_` icon, top right) and run:
+
+   ```bash
+   wget -O /boot/config/plugins/dockerMan/templates-user/my-Chatty.xml \
+     https://raw.githubusercontent.com/riseitG/docker-chatty/main/unraid/chatty.xml
+   ```
+
+2. **Docker** → **Add Container** → in the **Template** dropdown, under *User templates*, select **Chatty**.
+3. Check the AppData path (`/config`) → **Apply**.
+4. Open the WebUI via the container icon (default: `http://<unraid-ip>:5800`).
+
+The template only needs to be installed once. Later image updates show up in Unraid as "Update ready" on their own.
+
+### Option B: Manual
+**Add Container** → repository `ghcr.io/riseitg/docker-chatty:latest`, port `5800`, path `/config`, variables `USER_ID=99` and `GROUP_ID=100`.
+
+## Docker / Docker Compose
 
 ```sh
 docker run -d \
   --name chatty \
   -p 5800:5800 \
+  -e USER_ID=99 -e GROUP_ID=100 -e TZ=Europe/Berlin \
   -v /path/to/config:/config \
   ghcr.io/riseitg/docker-chatty:latest
 ```
 
-Then open `http://<host>:5800` in your browser.
+Or with [docker-compose.yml](docker-compose.yml): `docker compose up -d`. Then open `http://<host>:5800`.
 
-### Docker Compose
+## Volumes, ports and variables
 
-```yaml
-services:
-  chatty:
-    image: ghcr.io/riseitg/docker-chatty:latest
-    container_name: chatty
-    ports:
-      - "5800:5800"
-    volumes:
-      - ./config:/config
-    restart: unless-stopped
-```
+| Target | Purpose |
+|---|---|
+| `/config` | Persistent data. Chatty's settings, login and logs are in `/config/chatty`, custom fonts in `/config/fonts`. |
 
-## Configuration
-
-### Volumes
-
-| Path | Description |
-| --- | --- |
-| `/config` | Persistent data. Chatty's settings, login and logs are stored in `/config/chatty`. |
-
-### Ports
-
-| Port | Description |
-| --- | --- |
+| Port | Purpose |
+|---|---|
 | `5800` | Web interface (browser access to the GUI) |
 | `5900` | VNC (optional, for a VNC client) |
 
-### Environment variables
+| Variable | Default | |
+|---|---|---|
+| `USER_ID` / `GROUP_ID` | `1000` / `1000` | User the app runs as. On Unraid use `99` / `100` (the template does). |
+| `UMASK` | `0022` | Umask for created files |
+| `TZ` | `Etc/UTC` | Time zone, e.g. `Europe/Berlin` |
+| `DISPLAY_WIDTH` / `DISPLAY_HEIGHT` | `1920` / `1080` | Size of the virtual screen |
+| `DARK_MODE` | `0` | `1` = dark theme for the web interface |
+| `WEB_AUTHENTICATION` | `0` | `1` = login page for the web interface |
+| `WEB_AUTHENTICATION_USERNAME` / `WEB_AUTHENTICATION_PASSWORD` | empty | Credentials for the login page |
+| `KEEP_APP_RUNNING` | `1` | Restart Chatty automatically if it is closed or crashes |
+| `CHATTY_JAVA_OPTS` | empty | Extra JVM options, e.g. `-Xmx512m` |
 
-The base image provides a number of options, for example:
+All other options of the base image are listed in the [baseimage-gui documentation](https://github.com/jlesage/docker-baseimage-gui#environment-variables).
 
-| Variable | Description | Default |
-| --- | --- | --- |
-| `USER_ID` | User ID the app runs as | `1000` |
-| `GROUP_ID` | Group ID the app runs as | `1000` |
-| `TZ` | Time zone, e.g. `Europe/Berlin` | `Etc/UTC` |
-| `DISPLAY_WIDTH` | Width of the app window | `1920` |
-| `DISPLAY_HEIGHT` | Height of the app window | `1080` |
-| `WEB_AUTHENTICATION` | Set to `1` to require a password for the web interface | `0` |
+Custom fonts: copy `.ttf`/`.otf` files to `/config/fonts` and restart the container. Fonts for emojis (Noto Color Emoji) and CJK characters are already included.
 
-See the [baseimage-gui documentation](https://github.com/jlesage/docker-baseimage-gui#environment-variables) for the full list.
+## Access from the internet
+
+1. **Enable the web login** (`WEB_AUTHENTICATION=1` with username and password). Otherwise anyone who can reach the page can write in chat with your Twitch account.
+2. **Only expose it via HTTPS**, through a reverse proxy (e.g. Nginx Proxy Manager or SWAG) or a Cloudflare Tunnel, never by forwarding port 5800 directly.
+3. Even simpler and safer, if only you need access: a VPN such as Tailscale or WireGuard.
 
 ## Tags
 
 | Tag | Description |
-| --- | --- |
+|---|---|
 | `latest` | Most recent Chatty release |
 | `<version>` | A specific Chatty version, e.g. `0.28` |
 
 ## Automatic updates
 
-The workflow in [.github/workflows/build.yml](.github/workflows/build.yml):
+The GitHub Action [`.github/workflows/build.yml`](.github/workflows/build.yml)
 
-- runs daily at 03:17 UTC, on every push to `main`, and on demand
-- looks up the latest Chatty release on GitHub
-- on the daily run, skips the build if an image for that version already exists
-- builds the image and pushes it as both `<version>` and `latest`
+1. checks the latest release of `chatty/chatty` **daily** (03:17 UTC),
+2. when there is a new version, builds the image (amd64 + arm64), runs a quick test (web interface answers, Chatty runs as the unprivileged user) and publishes it as `:latest` and `:<version>`,
+3. records the built version in [`UPSTREAM_VERSION`](UPSTREAM_VERSION).
 
-Images are pushed in the Docker manifest format (not OCI) so that Unraid detects updates reliably.
+Images are pushed in the Docker manifest format (not OCI) so that Unraid reliably detects a new digest for `:latest` and shows **"Update ready"** (or updates automatically with the *CA Auto Update Applications* plugin). Changes to this repo (`main`) also produce a new image.
+
+Trigger manually: GitHub → **Actions** → *Build & Publish* → **Run workflow**.
+
+### One-time setup
+1. Under **Actions**, check that the first run is green.
+2. GitHub → profile → **Packages** → `docker-chatty` → **Package settings** → *Change visibility* → **Public**. Otherwise Unraid cannot pull the image without logging in.
+3. Note: GitHub pauses scheduled workflows after 60 days without activity in the repo. If that happens, re-enable it under *Actions*.
 
 ## Building locally
 
-```sh
+```bash
+docker build -t docker-chatty .                                # latest upstream version
 docker build --build-arg CHATTY_VERSION=0.28 -t docker-chatty .
 ```
 
 `CHATTY_VERSION` must match a release tag of Chatty (without the leading `v`).
+
+## Structure
+
+```
+Dockerfile               jlesage/baseimage-gui (Debian) + Java 17 + fonts + Chatty (from the official release)
+startapp.sh              starts Chatty with its settings directory in /config/chatty
+docker-compose.yml       local testing without the Unraid template
+unraid/                  Unraid template + icon
+UPSTREAM_VERSION         last Chatty version the workflow built
+```
 
 ## Notes
 
 - The image is based on Debian rather than Alpine because Chatty ships native libraries built for glibc.
 - Fonts including color emojis (Noto) are installed so chat messages render correctly.
 
-## Credits
+## License / Credits
 
-Chatty itself is developed in the original repository: [chatty/chatty](https://github.com/chatty/chatty). This project only packages it as a Docker image and is not affiliated with the Chatty developers. Please report problems with Chatty itself (rather than with the image) upstream.
+Chatty © tduva and contributors ([GPL-3.0](https://github.com/chatty/chatty/blob/master/LICENSE)). This project only packages it as a Docker image and is not affiliated with the Chatty developers. Please report problems with Chatty itself (rather than with the image) [upstream](https://github.com/chatty/chatty/issues).

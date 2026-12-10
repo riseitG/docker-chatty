@@ -1,0 +1,21 @@
+# Local testing / running without the Unraid template
+services:
+  chatty:
+    image: ghcr.io/riseitg/docker-chatty:latest
+    # build: .        # build locally instead
+    container_name: chatty
+    ports:
+      - "5800:5800"   # web interface
+      # - "5900:5900" # VNC (optional)
+    environment:
+      - USER_ID=99
+      - GROUP_ID=100
+      - TZ=Europe/Berlin
+      # - DARK_MODE=1
+      # - WEB_AUTHENTICATION=1
+      # - WEB_AUTHENTICATION_USERNAME=admin
+      # - WEB_AUTHENTICATION_PASSWORD=geheim
+      # - CHATTY_JAVA_OPTS=-Xmx512m
+    volumes:
+      - ./config:/config
+    restart: unless-stopped

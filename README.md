@@ -2,14 +2,14 @@
 
 **English** | [Deutsch](README.de.md)
 
-Twitch chat as a web page for your home server, modelled on the desktop client [Chatty](https://github.com/chatty/chatty). The container stays connected to your channels and keeps logging while no browser is open.
+Twitch chat as a web page for your home server, modelled on the desktop client [Chatty](https://github.com/chatty/chatty). The container stays connected to your channels and, if you want, logs them while no browser is open.
 
 `ghcr.io/riseitg/docker-chatty:latest` (amd64 and arm64)
 
 - Read and write in chat, several channels, Twitch emotes
 - User list on the right, joins and parts in the chat
-- Click a name to see the account (age, followers, subscription) and the person's messages from the log
-- Logs in the same format and location as the Chatty desktop app
+- Click a name to see the account (age, followers, subscription) and the person's messages
+- Logs per channel, in the same format and location as the Chatty desktop app
 - Tabs can be moved by dragging (touch: press and hold, keyboard: Ctrl+Shift+arrow)
 - Login page with several users, each with their own channels and Twitch account
 - Works on phones, light and dark theme
@@ -85,6 +85,14 @@ The account from `WEB_USERNAME` / `WEB_PASSWORD` is always an admin and can only
 
 Every user has their own channels and their own Twitch login. Passwords are stored as salted hashes in `/config/chatty-web/users.json`.
 
+## Chat log
+
+**Logging is off by default** and is switched on per channel with the **Log** button at the top. Only admins can do that, because all users share the log files. The setting is kept after a restart and when the channel is closed and opened again. Switching off keeps the existing log file, switching on continues it.
+
+While a channel is not logged, the last 50 messages of each person are kept in memory until the server restarts. They are shown when you click a name.
+
+Each tab shows about how much memory its channel takes. Messages and people are limited to roughly 16 MB per channel, after that those who were quiet the longest are forgotten. Point at a tab to see the memory of the whole server.
+
 ## Access from the internet
 
 1. **Always set `WEB_USERNAME` and `WEB_PASSWORD`**, with a long random password. Otherwise anyone who can reach the page can write in chat with your Twitch account.
@@ -103,7 +111,7 @@ After 5 failed attempts, an address is locked for 15 minutes. Failed attempts ar
 
 Earlier versions of this image ran the Chatty desktop app and streamed its window to the browser. `:latest` is now the web version:
 
-- Existing logs in `/config/chatty/logs` are continued. Chatty's other settings are not used, so add your channels again and connect Twitch once.
+- Logging is off until you switch it on for a channel. Existing logs in `/config/chatty/logs` are then continued. Chatty's other settings are not used, so add your channels again and connect Twitch once.
 - `WEB_AUTHENTICATION`, `WEB_AUTHENTICATION_USERNAME` and `WEB_AUTHENTICATION_PASSWORD` still work as the admin account. VNC (port 5900), `DISPLAY_*`, `DARK_MODE`, `KEEP_APP_RUNNING` and `CHATTY_JAVA_OPTS` no longer have a function.
 - The desktop version remains available as `ghcr.io/riseitg/docker-chatty:0.28`, but is no longer updated.
 

@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/riseitG/docker-chatty/issues</Support>
   <Project>https://github.com/riseitG/docker-chatty</Project>
-  <Overview>Twitch chat as a real web page: read and write, user list, joins/parts, and logs in the format of the Chatty desktop app. Stays connected and keeps logging while no browser is open.</Overview>
+  <Overview>Twitch chat as a real web page: read and write, user list, joins/parts, and logs in the format of the Chatty desktop app. Stays connected while no browser is open. Logging is switched on per channel on the website.</Overview>
   <Category>Social: Tools:</Category>
   <WebUI>http://[IP]:[PORT:5800]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/riseitG/docker-chatty/main/unraid/chatty.xml</TemplateURL>

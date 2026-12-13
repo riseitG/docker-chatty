@@ -38,6 +38,7 @@ button {
 }
 button:hover { border-color: var(--muted); }
 button:disabled { opacity: .5; cursor: default; }
+#log[aria-pressed="true"] { border-color: var(--join); color: var(--join); opacity: 1; }
 button[aria-pressed="false"] { color: var(--muted); background: transparent; }
 
 input, select {
@@ -68,6 +69,7 @@ header {
 .tab.unread .open { font-weight: 650; }
 .tab.unread .open::after { content: " \2022"; color: var(--accent); }
 .tab.offline .open { color: var(--muted); font-style: italic; }
+.memory:not(:empty) { margin-left: 7px; color: var(--muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .tab .close { padding: 5px 8px; color: var(--muted); }
 .tab .close:hover { color: var(--text); }
 #join, #tools { display: flex; flex: none; gap: 4px; }
@@ -177,6 +179,7 @@ main { position: relative; display: flex; flex: 1; min-height: 0; }
 .facts p { margin: 8px 0 0; }
 .facts .description { max-height: 4.4em; overflow-y: auto; }
 .note { color: var(--muted); }
+.unlogged { margin: 0; padding: 8px 12px 0; font-size: 12px; }
 .history { flex: 1; min-height: 0; padding: 8px 12px; overflow-y: auto; }
 .history h3 { margin: 10px 0 2px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .history .none { color: var(--muted); }
@@ -237,7 +240,8 @@ dialog .actions { padding-right: 0; text-align: right; }
 @media (max-width: 720px) {
   header { flex-wrap: wrap; }
   #tabs { flex-basis: 100%; scrollbar-width: none; }
-  #join { flex: 1; }
+  #join { flex: 1 1 100%; }
+  #tools { flex: 1; overflow-x: auto; }
   #join input { flex: 1; width: 0; }
   #users { position: absolute; inset: 0 0 0 auto; width: min(75vw, 260px); z-index: 1; }
   #person, .hide-users #person { inset: 4px; width: auto; height: auto; max-height: none; }

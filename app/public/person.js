@@ -91,7 +91,7 @@ async function loadHistory(view, cursor) {
   list.prepend(...result.items.map(entry));
   if (result.cursor) list.prepend(button('Load older messages', () => loadHistory(view, result.cursor), 'older'));
   if (!list.querySelector('.entry')) {
-    list.append(el('p', 'none', result.cursor ? 'Nothing found so far.' : 'No messages in the log.'));
+    list.append(el('p', 'none', result.cursor ? 'Nothing found so far.' : 'No messages found.'));
   }
   dayHeadings(list);
   list.scrollTop = list.scrollHeight - (cursor ? fromEnd : 0);
@@ -121,7 +121,7 @@ function facts({ chat, account, note }) {
 }
 
 /** Opens the window. onMention is null when the user cannot write. */
-export async function openPerson({ channel, login, name, symbols = '', onMention }) {
+export async function openPerson({ channel, login, name, symbols = '', logged, onMention }) {
   const title = el('h2', '', el('span', 'sym', symbols), name);
   if (name.toLowerCase() !== login) title.append(` (${login})`);
   const close = button('\u00d7', closePerson, 'close');
@@ -132,6 +132,7 @@ export async function openPerson({ channel, login, name, symbols = '', onMention
   if (onMention) actions.prepend(button('Mention', onMention));
   const list = el('div', 'history');
   panel.replaceChildren(head, info, actions, list);
+  if (!logged) list.before(el('p', 'note unlogged', 'This channel is not logged. New messages are only kept until the server restarts.'));
   panel.setAttribute('aria-label', `Information about ${name}`);
   panel.hidden = false;
 

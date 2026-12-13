@@ -2,14 +2,14 @@
 
 [English](README.md) | **Deutsch**
 
-Twitch-Chat als Webseite für den Heimserver, nach dem Vorbild des Desktop-Clients [Chatty](https://github.com/chatty/chatty). Der Container bleibt mit deinen Kanälen verbunden und loggt weiter, auch wenn kein Browser offen ist.
+Twitch-Chat als Webseite für den Heimserver, nach dem Vorbild des Desktop-Clients [Chatty](https://github.com/chatty/chatty). Der Container bleibt mit deinen Kanälen verbunden und loggt sie auf Wunsch, auch wenn kein Browser offen ist.
 
 `ghcr.io/riseitg/docker-chatty:latest` (amd64 und arm64)
 
 - Chat lesen und schreiben, mehrere Kanäle, Twitch-Emotes
 - Nutzerliste auf der rechten Seite, Joins und Parts im Chat
-- Klick auf einen Namen zeigt den Account (Alter, Follower, Abo) und die Nachrichten der Person aus dem Log
-- Logs im selben Format und am selben Ort wie die Desktop-App Chatty
+- Klick auf einen Namen zeigt den Account (Alter, Follower, Abo) und die Nachrichten der Person
+- Logs pro Kanal, im selben Format und am selben Ort wie die Desktop-App Chatty
 - Tabs lassen sich durch Ziehen verschieben (Touch: gedrückt halten, Tastatur: Strg+Umschalt+Pfeil)
 - Login-Seite mit mehreren Benutzern, jeder mit eigenen Kanälen und eigenem Twitch-Konto
 - Funktioniert auf dem Handy, helles und dunkles Design
@@ -85,6 +85,14 @@ Das Konto aus `WEB_USERNAME` / `WEB_PASSWORD` ist immer Admin und lässt sich nu
 
 Jeder Benutzer hat eigene Kanäle und einen eigenen Twitch-Login. Passwörter liegen als gesalzene Hashes in `/config/chatty-web/users.json`.
 
+## Chat-Log
+
+**Das Loggen ist standardmäßig aus** und wird pro Kanal mit dem Knopf **Log** oben eingeschaltet. Das können nur Admins, weil sich alle Benutzer die Logdateien teilen. Die Einstellung bleibt nach einem Neustart erhalten, auch wenn der Kanal geschlossen und wieder geöffnet wird. Beim Ausschalten bleibt die vorhandene Logdatei erhalten, beim Einschalten wird sie fortgeführt.
+
+Solange ein Kanal nicht geloggt wird, bleiben die letzten 50 Nachrichten jeder Person bis zum Neustart des Servers im Arbeitsspeicher. Sie erscheinen beim Klick auf einen Namen.
+
+Jeder Tab zeigt an, wie viel Arbeitsspeicher sein Kanal ungefähr belegt. Nachrichten und Personen sind auf rund 16 MB pro Kanal begrenzt, danach werden zuerst die vergessen, die am längsten nichts geschrieben haben. Den Speicher des ganzen Servers sieht man, wenn man mit der Maus auf einen Tab zeigt.
+
 ## Zugriff aus dem Internet
 
 1. **Immer `WEB_USERNAME` und `WEB_PASSWORD` setzen**, mit einem langen, zufälligen Passwort. Sonst kann jeder, der die Seite erreicht, mit deinem Twitch-Konto im Chat schreiben.
@@ -103,7 +111,7 @@ Nach 5 Fehlversuchen wird eine Adresse für 15 Minuten gesperrt. Fehlversuche st
 
 Frühere Versionen dieses Images haben die Desktop-App Chatty gestartet und deren Fenster in den Browser übertragen. `:latest` ist jetzt die Web-Version:
 
-- Vorhandene Logs in `/config/chatty/logs` werden fortgeführt. Chattys übrige Einstellungen werden nicht verwendet, Kanäle also neu hinzufügen und Twitch einmal verbinden.
+- Das Loggen ist aus, bis man es für einen Kanal einschaltet. Vorhandene Logs in `/config/chatty/logs` werden dann fortgeführt. Chattys übrige Einstellungen werden nicht verwendet, Kanäle also neu hinzufügen und Twitch einmal verbinden.
 - `WEB_AUTHENTICATION`, `WEB_AUTHENTICATION_USERNAME` und `WEB_AUTHENTICATION_PASSWORD` gelten weiterhin als Admin-Konto. VNC (Port 5900), `DISPLAY_*`, `DARK_MODE`, `KEEP_APP_RUNNING` und `CHATTY_JAVA_OPTS` haben keine Funktion mehr.
 - Die Desktop-Version bleibt als `ghcr.io/riseitg/docker-chatty:0.28` verfügbar, wird aber nicht mehr aktualisiert.
 

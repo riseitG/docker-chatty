@@ -74,12 +74,50 @@ Eigene Schriften: `.ttf`/`.otf`-Dateien nach `/config/fonts` kopieren und den Co
 2. **Nur über HTTPS freigeben**, per Reverse Proxy (z. B. Nginx Proxy Manager oder SWAG) oder Cloudflare Tunnel, niemals Port 5800 direkt weiterleiten.
 3. Noch einfacher und sicherer, wenn nur du Zugriff brauchst: ein VPN wie Tailscale oder WireGuard.
 
+## Web-Client (Tag `:web`)
+
+Ein eigener, kleiner Twitch-Client als echte Webseite, ohne Java und ohne übertragenen Desktop. Er ist nicht Chatty und beschränkt sich auf das Wesentliche:
+
+- Chat lesen und schreiben, mehrere Kanäle, Twitch-Emotes
+- Nutzerliste auf der rechten Seite
+- Joins und Parts im Chat
+- Logs im selben Format und am selben Ort wie Chatty (`/config/chatty/logs/#kanal.log`), auch wenn kein Browser offen ist
+
+```sh
+docker run -d --name chatty-web -p 5801:5800 \
+  -e USER_ID=99 -e GROUP_ID=100 -e TZ=Europe/Berlin -e TWITCH_CLIENT_ID=<Client-ID> \
+  -v /pfad/zu/config:/config ghcr.io/riseitg/docker-chatty:web
+```
+
+Dazu gibt es eine [docker-compose.yml](web/docker-compose.yml) und ein [Unraid-Template](unraid/chatty-web.xml).
+
+**Zum Schreiben** braucht man eine (kostenlose) Twitch-App, Lesen geht ohne:
+
+1. Unter [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps) eine Anwendung registrieren: Name beliebig, OAuth-Redirect-URL `http://localhost`, Client-Typ **Öffentlich** (Public).
+2. Die Client-ID als `TWITCH_CLIENT_ID` eintragen.
+3. Auf der Seite **Log in** anklicken und den Code bei Twitch bestätigen.
+
+| Variable | Standard | |
+|---|---|---|
+| `TWITCH_CLIENT_ID` | leer | Client-ID der Twitch-App |
+| `LOG_JOINS_PARTS` | `0` | `1` = Joins und Parts auch ins Log schreiben (bei Chatty ebenfalls standardmäßig aus) |
+| `LOG_SPLIT` | `never` | `daily`, `weekly` oder `monthly` = getrennte Logdateien, wie Chattys Einstellung |
+
+`USER_ID`, `GROUP_ID`, `UMASK`, `TZ` und `WEB_AUTHENTICATION*` funktionieren wie oben beschrieben.
+
+Gut zu wissen:
+
+- Um vorhandene Logs fortzuführen, denselben `/config`-Ordner wie die Desktop-Version verwenden, aber nicht beide gleichzeitig darauf laufen lassen. Sonst wird jede Nachricht doppelt geloggt.
+- Twitch meldet Joins und Parts gebündelt alle ein bis zwei Minuten. Für Kanäle mit mehr als 1000 Zuschauern gibt es keine vollständige Nutzerliste.
+- Chatbefehle wie `/ban` werden nicht unterstützt.
+
 ## Tags
 
 | Tag | Beschreibung |
 |---|---|
 | `latest` | Neueste Chatty-Version |
 | `<version>` | Eine bestimmte Chatty-Version, z. B. `0.28` |
+| `web` | Der [Web-Client](#web-client-tag-web) |
 
 ## Automatische Updates
 
@@ -114,6 +152,7 @@ Dockerfile               jlesage/baseimage-gui (Debian) + Java 17 + Schriften + 
 startapp.sh              startet Chatty mit dem Einstellungsordner /config/chatty
 docker-compose.yml       lokales Testen ohne Unraid-Template
 unraid/                  Unraid-Template + Icon
+web/                     der Web-Client (Tag :web)
 UPSTREAM_VERSION         zuletzt vom Workflow gebaute Chatty-Version
 ```
 

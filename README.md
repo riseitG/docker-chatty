@@ -74,12 +74,50 @@ Custom fonts: copy `.ttf`/`.otf` files to `/config/fonts` and restart the contai
 2. **Only expose it via HTTPS**, through a reverse proxy (e.g. Nginx Proxy Manager or SWAG) or a Cloudflare Tunnel, never by forwarding port 5800 directly.
 3. Even simpler and safer, if only you need access: a VPN such as Tailscale or WireGuard.
 
+## Web client (tag `:web`)
+
+A separate, small Twitch client as a real web page, without Java and without the streamed desktop. It is not Chatty and covers only the basics:
+
+- read and write in chat, several channels, Twitch emotes
+- user list on the right
+- joins and parts in the chat
+- logs in the same format and location as Chatty (`/config/chatty/logs/#channel.log`), also while no browser is open
+
+```sh
+docker run -d --name chatty-web -p 5801:5800 \
+  -e USER_ID=99 -e GROUP_ID=100 -e TZ=Europe/Berlin -e TWITCH_CLIENT_ID=<client id> \
+  -v /path/to/config:/config ghcr.io/riseitg/docker-chatty:web
+```
+
+There is also a [docker-compose.yml](web/docker-compose.yml) and an [Unraid template](unraid/chatty-web.xml).
+
+**Writing in chat** needs a (free) Twitch app; reading works without it:
+
+1. At [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps), register an application: any name, OAuth redirect URL `http://localhost`, client type **Public**.
+2. Set its client ID as `TWITCH_CLIENT_ID`.
+3. Click **Log in** on the page and confirm the code on Twitch.
+
+| Variable | Default | |
+|---|---|---|
+| `TWITCH_CLIENT_ID` | empty | Client ID of the Twitch app |
+| `LOG_JOINS_PARTS` | `0` | `1` = also write joins and parts to the log (off in Chatty by default, too) |
+| `LOG_SPLIT` | `never` | `daily`, `weekly` or `monthly` = separate log files, like Chatty's setting |
+
+`USER_ID`, `GROUP_ID`, `UMASK`, `TZ` and `WEB_AUTHENTICATION*` work as described above.
+
+Good to know:
+
+- To continue existing logs, use the same `/config` folder as the desktop version, but do not run both on it at the same time. Otherwise every message is logged twice.
+- Twitch reports joins and parts in batches every one to two minutes. Channels with more than 1000 viewers get no full user list.
+- Chat commands such as `/ban` are not supported.
+
 ## Tags
 
 | Tag | Description |
 |---|---|
 | `latest` | Most recent Chatty release |
 | `<version>` | A specific Chatty version, e.g. `0.28` |
+| `web` | The [web client](#web-client-tag-web) |
 
 ## Automatic updates
 
@@ -114,6 +152,7 @@ Dockerfile               jlesage/baseimage-gui (Debian) + Java 17 + fonts + Chat
 startapp.sh              starts Chatty with its settings directory in /config/chatty
 docker-compose.yml       local testing without the Unraid template
 unraid/                  Unraid template + icon
+web/                     the web client (tag :web)
 UPSTREAM_VERSION         last Chatty version the workflow built
 ```
 

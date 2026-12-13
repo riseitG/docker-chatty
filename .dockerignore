@@ -5,3 +5,4 @@ unraid
 docker-compose.yml
 UPSTREAM_VERSION
 config
+web

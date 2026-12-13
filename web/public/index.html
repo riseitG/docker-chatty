@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="dark light">
+  <title>Chatty</title>
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <header>
+    <nav id="tabs" aria-label="Channels"></nav>
+    <form id="join">
+      <input name="channel" placeholder="Add channel" aria-label="Add channel" autocomplete="off"
+             autocapitalize="none" spellcheck="false">
+      <button>Join</button>
+    </form>
+    <div id="tools">
+      <button id="toggle-joins" aria-pressed="true" title="Show joins and parts in chat">Joins/parts</button>
+      <button id="toggle-users" aria-pressed="true" title="Show the user list">Users</button>
+      <button id="account"></button>
+    </div>
+  </header>
+
+  <p id="banner" role="status" hidden></p>
+
+  <main>
+    <section id="chat" aria-label="Chat">
+      <div id="lines" tabindex="0"></div>
+      <div id="empty" hidden>
+        <p><strong>No channel open</strong></p>
+        <p>Enter a Twitch channel name at the top. The channel stays connected and is logged even when this page is closed.</p>
+      </div>
+      <button id="latest" hidden>Jump to latest</button>
+    </section>
+
+    <aside id="users" aria-label="Users">
+      <div id="users-head">
+        <span id="user-count"></span>
+        <input id="filter" type="search" placeholder="Filter" aria-label="Filter users" autocomplete="off">
+      </div>
+      <div id="user-list"></div>
+    </aside>
+  </main>
+
+  <form id="send">
+    <input name="text" aria-label="Message" autocomplete="off" maxlength="500">
+    <button>Send</button>
+  </form>
+
+  <dialog id="login">
+    <h2>Log in with Twitch</h2>
+    <div id="login-body"></div>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
+</body>
+</html>

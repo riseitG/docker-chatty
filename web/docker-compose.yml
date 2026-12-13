@@ -1,0 +1,21 @@
+# Local testing / running without the Unraid template
+services:
+  chatty-web:
+    image: ghcr.io/riseitg/docker-chatty:web
+    # build: .        # build locally instead
+    container_name: chatty-web
+    ports:
+      - "5801:5800"
+    environment:
+      - USER_ID=99
+      - GROUP_ID=100
+      - TZ=Europe/Berlin
+      - TWITCH_CLIENT_ID=          # needed to write, see README
+      # - LOG_JOINS_PARTS=1
+      # - LOG_SPLIT=daily          # never, daily, weekly or monthly
+      # - WEB_AUTHENTICATION=1
+      # - WEB_AUTHENTICATION_USERNAME=admin
+      # - WEB_AUTHENTICATION_PASSWORD=change-me
+    volumes:
+      - ./config:/config
+    restart: unless-stopped

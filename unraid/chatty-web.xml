@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Chatty-Web</Name>
+  <Repository>ghcr.io/riseitg/docker-chatty:web</Repository>
+  <Registry>https://github.com/riseitG/docker-chatty/pkgs/container/docker-chatty</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/riseitG/docker-chatty/issues</Support>
+  <Project>https://github.com/riseitG/docker-chatty</Project>
+  <Overview>Twitch chat as a real web page: read and write, user list, joins/parts, and logs in the format of the Chatty desktop app. Stays connected and keeps logging while no browser is open.</Overview>
+  <Category>Social: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:5800]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/riseitG/docker-chatty/main/unraid/chatty-web.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/riseitG/docker-chatty/main/unraid/icon.png</Icon>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUset/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="WebUI-Port" Target="5800" Default="5801" Mode="tcp" Description="Port of the web page" Type="Port" Display="always" Required="true" Mask="false">5801</Config>
+  <Config Name="AppData" Target="/config" Default="/mnt/user/appdata/chatty-web" Mode="rw" Description="Logs (/config/chatty/logs), channels and Twitch login (/config/chatty-web)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/chatty-web</Config>
+  <Config Name="Twitch client ID" Target="TWITCH_CLIENT_ID" Default="" Mode="" Description="Client ID of your Twitch app, needed to write in chat (see README). Reading works without it." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Time zone" Target="TZ" Default="Europe/Berlin" Mode="" Description="Time zone for the logs, e.g. Europe/Berlin" Type="Variable" Display="always" Required="false" Mask="false">Europe/Berlin</Config>
+  <Config Name="Log joins/parts" Target="LOG_JOINS_PARTS" Default="0" Mode="" Description="1 = also write joins and parts to the log files" Type="Variable" Display="always" Required="false" Mask="false">0</Config>
+  <Config Name="Split logs" Target="LOG_SPLIT" Default="never|daily|weekly|monthly" Mode="" Description="Start a new log file per day, week or month" Type="Variable" Display="advanced" Required="false" Mask="false">never</Config>
+  <Config Name="Web login" Target="WEB_AUTHENTICATION" Default="0" Mode="" Description="1 = require a login for the web page (set username and password below). REQUIRED if the page is reachable from the internet." Type="Variable" Display="always" Required="false" Mask="false">0</Config>
+  <Config Name="Web username" Target="WEB_AUTHENTICATION_USERNAME" Default="" Mode="" Description="Username for the web login" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Web password" Target="WEB_AUTHENTICATION_PASSWORD" Default="" Mode="" Description="Password for the web login (use a long random one)" Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="USER_ID" Target="USER_ID" Default="99" Mode="" Description="User ID the app runs as (Unraid: 99 = nobody)" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="GROUP_ID" Target="GROUP_ID" Default="100" Mode="" Description="Group ID the app runs as (Unraid: 100 = users)" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="0000" Mode="" Description="Umask for created files" Type="Variable" Display="advanced" Required="false" Mask="false">0000</Config>
+</Container>

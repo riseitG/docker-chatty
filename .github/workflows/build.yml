@@ -16,6 +16,8 @@ on:
       - "unraid/**"
       - "UPSTREAM_VERSION"
       - "docker-compose.yml"
+      - "web/**"
+      - ".github/workflows/build-web.yml"
   workflow_dispatch:
 
 permissions:

@@ -23,7 +23,8 @@ if (!['never', 'daily', 'weekly', 'monthly'].includes(LOG_SPLIT)) {
   fail('LOG_SPLIT must be never, daily, weekly or monthly.');
 }
 
-// WEB_AUTHENTICATION* are the names the desktop image uses
+// WEB_AUTHENTICATION* are the names used by the earlier desktop image. Containers that
+// still have them must not end up without a login.
 const old = enabled(env.WEB_AUTHENTICATION);
 const username = (env.WEB_USERNAME || (old && env.WEB_AUTHENTICATION_USERNAME) || '').trim();
 const password = env.WEB_PASSWORD || (old && env.WEB_AUTHENTICATION_PASSWORD) || '';
@@ -396,7 +397,7 @@ const server = http.createServer(async (req, res) => {
 });
 server.on('error', (err) => fail(err.message));
 server.listen(PORT, () => {
-  console.log(`Chatty Web ${env.BUILD_REVISION || 'dev'} listening on port ${PORT}, logs in ${logDir}`);
+  console.log(`Chatty ${env.BUILD_REVISION || 'dev'} listening on port ${PORT}, logs in ${logDir}`);
   if (accounts.enabled) console.log(`Login enabled, ${accounts.list().length} user(s)`);
   else console.log('WARNING: No login (WEB_USERNAME and WEB_PASSWORD are not set). Do not make this page public!');
   if (!env.TWITCH_CLIENT_ID?.trim()) console.log('TWITCH_CLIENT_ID is not set: chat can be read but not written.');

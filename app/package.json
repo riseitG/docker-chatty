@@ -1,5 +1,5 @@
 {
-  "name": "chatty-web",
+  "name": "chatty",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22" },

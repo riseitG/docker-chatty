@@ -1,7 +1,3 @@
-.git
-.github
-unraid
-*.md
-docker-compose.yml
-UPSTREAM_VERSION
-config
+*
+!app
+app/test

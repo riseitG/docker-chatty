@@ -2,9 +2,17 @@
 
 **English** | [Deutsch](README.de.md)
 
-Docker image for **[Chatty](https://github.com/chatty/chatty)**, the Twitch chat client, that you use in a web browser. The Chatty desktop app runs inside the container and is shown through a browser-based GUI ([jlesage/baseimage-gui](https://github.com/jlesage/docker-baseimage-gui)), which makes it a good fit for home servers such as Unraid.
+Twitch chat as a web page for your home server, modelled on the desktop client [Chatty](https://github.com/chatty/chatty). The container stays connected to your channels and keeps logging while no browser is open.
 
 `ghcr.io/riseitg/docker-chatty:latest` (amd64 and arm64)
+
+- Read and write in chat, several channels, Twitch emotes
+- User list on the right, joins and parts in the chat
+- Click a name to see the account (age, followers, subscription) and the person's messages from the log
+- Logs in the same format and location as the Chatty desktop app
+- Tabs can be moved by dragging (touch: press and hold, keyboard: Ctrl+Shift+arrow)
+- Login page with several users, each with their own channels and Twitch account
+- Works on phones, light and dark theme
 
 ## Installation on Unraid
 
@@ -20,13 +28,14 @@ Current Unraid versions no longer have the "Template Repositories" field, so the
    ```
 
 2. **Docker** → **Add Container** → in the **Template** dropdown, under *User templates*, select **Chatty**.
-3. Check the AppData path (`/config`) → **Apply**.
+3. Set **Admin username** and **Admin password**, check the AppData path → **Apply**.
 4. Open the WebUI via the container icon (default: `http://<unraid-ip>:5800`).
 
 The template only needs to be installed once. Later image updates show up in Unraid as "Update ready" on their own.
 
 ### Option B: Manual
-**Add Container** → repository `ghcr.io/riseitg/docker-chatty:latest`, port `5800`, path `/config`, variables `USER_ID=99` and `GROUP_ID=100`.
+
+**Add Container** → repository `ghcr.io/riseitg/docker-chatty:latest`, port `5800`, path `/config`, variables `USER_ID=99`, `GROUP_ID=100`, `WEB_USERNAME` and `WEB_PASSWORD`.
 
 ## Docker / Docker Compose
 
@@ -35,93 +44,88 @@ docker run -d \
   --name chatty \
   -p 5800:5800 \
   -e USER_ID=99 -e GROUP_ID=100 -e TZ=Europe/Berlin \
+  -e WEB_USERNAME=admin -e WEB_PASSWORD=<password> \
+  -e TWITCH_CLIENT_ID=<client id> \
   -v /path/to/config:/config \
   ghcr.io/riseitg/docker-chatty:latest
 ```
 
 Or with [docker-compose.yml](docker-compose.yml): `docker compose up -d`. Then open `http://<host>:5800`.
 
-## Volumes, ports and variables
+## Writing in chat
 
-| Target | Purpose |
-|---|---|
-| `/config` | Persistent data. Chatty's settings, login and logs are in `/config/chatty`, custom fonts in `/config/fonts`. |
+Reading works right away. Writing needs a (free) Twitch app:
 
-| Port | Purpose |
-|---|---|
-| `5800` | Web interface (browser access to the GUI) |
-| `5900` | VNC (optional, for a VNC client) |
+1. At [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps), register an application: any name, OAuth redirect URL `http://localhost`, client type **Public**.
+2. Set its client ID as `TWITCH_CLIENT_ID`.
+3. On the page, click **Connect Twitch** and confirm the code on Twitch.
+
+The client ID is only needed once per container. Every user connects their own Twitch account.
+
+## Variables and data
 
 | Variable | Default | |
 |---|---|---|
-| `USER_ID` / `GROUP_ID` | `1000` / `1000` | User the app runs as. On Unraid use `99` / `100` (the template does). |
+| `WEB_USERNAME` / `WEB_PASSWORD` | empty | Admin account. If both are set, the page requires a login |
+| `TWITCH_CLIENT_ID` | empty | Client ID of the Twitch app, needed to write |
+| `LOG_JOINS_PARTS` | `0` | `1` = also write joins and parts to the log files |
+| `LOG_SPLIT` | `never` | `daily`, `weekly` or `monthly` = separate log files |
+| `TZ` | `Etc/UTC` | Time zone of the logs, e.g. `Europe/Berlin` |
+| `USER_ID` / `GROUP_ID` | `1000` / `1000` | User the app runs as. On Unraid `99` / `100` (the template does this) |
 | `UMASK` | `0022` | Umask for created files |
-| `TZ` | `Etc/UTC` | Time zone, e.g. `Europe/Berlin` |
-| `DISPLAY_WIDTH` / `DISPLAY_HEIGHT` | `1920` / `1080` | Size of the virtual screen |
-| `DARK_MODE` | `0` | `1` = dark theme for the web interface |
-| `WEB_AUTHENTICATION` | `0` | `1` = login page for the web interface |
-| `WEB_AUTHENTICATION_USERNAME` / `WEB_AUTHENTICATION_PASSWORD` | empty | Credentials for the login page |
-| `KEEP_APP_RUNNING` | `1` | Restart Chatty automatically if it is closed or crashes |
-| `CHATTY_JAVA_OPTS` | empty | Extra JVM options, e.g. `-Xmx512m` |
 
-All other options of the base image are listed in the [baseimage-gui documentation](https://github.com/jlesage/docker-baseimage-gui#environment-variables).
+| Path | Content |
+|---|---|
+| `/config/chatty/logs` | Chat logs, one file per channel (`#channel.log`) |
+| `/config/chatty-web` | Users, open channels and Twitch logins |
 
-Custom fonts: copy `.ttf`/`.otf` files to `/config/fonts` and restart the container. Fonts for emojis (Noto Color Emoji) and CJK characters are already included.
+## Users
+
+The account from `WEB_USERNAME` / `WEB_PASSWORD` is always an admin and can only be changed there, so you cannot lock yourself out. Admins create, disable and delete further users with the button at the top right.
+
+Every user has their own channels and their own Twitch login. Passwords are stored as salted hashes in `/config/chatty-web/users.json`.
 
 ## Access from the internet
 
-1. **Enable the web login** (`WEB_AUTHENTICATION=1` with username and password). Otherwise anyone who can reach the page can write in chat with your Twitch account.
+1. **Always set `WEB_USERNAME` and `WEB_PASSWORD`**, with a long random password. Otherwise anyone who can reach the page can write in chat with your Twitch account.
 2. **Only expose it via HTTPS**, through a reverse proxy (e.g. Nginx Proxy Manager or SWAG) or a Cloudflare Tunnel, never by forwarding port 5800 directly.
 3. Even simpler and safer, if only you need access: a VPN such as Tailscale or WireGuard.
 
-## Tags
+After 5 failed attempts, an address is locked for 15 minutes. Failed attempts are shown in the container log.
 
-| Tag | Description |
-|---|---|
-| `latest` | Most recent Chatty release |
-| `<version>` | A specific Chatty version, e.g. `0.28` |
+## Good to know
 
-## Automatic updates
+- Twitch reports joins and parts in batches every one to two minutes. Channels with more than 1000 viewers get no full user list.
+- The account age and followers need a connected Twitch account. "Following since" is only visible in channels you moderate.
+- Chat commands such as `/ban` are not supported.
 
-The GitHub Action [`.github/workflows/build.yml`](.github/workflows/build.yml)
+## Switching from the desktop version
 
-1. checks the latest release of `chatty/chatty` **daily** (03:17 UTC),
-2. when there is a new version, builds the image (amd64 + arm64), runs a quick test (web interface answers, Chatty runs as the unprivileged user) and publishes it as `:latest` and `:<version>`,
-3. records the built version in [`UPSTREAM_VERSION`](UPSTREAM_VERSION).
+Earlier versions of this image ran the Chatty desktop app and streamed its window to the browser. `:latest` is now the web version:
 
-Images are pushed in the Docker manifest format (not OCI) so that Unraid reliably detects a new digest for `:latest` and shows **"Update ready"** (or updates automatically with the *CA Auto Update Applications* plugin). Changes to this repo (`main`) also produce a new image.
+- Existing logs in `/config/chatty/logs` are continued. Chatty's other settings are not used, so add your channels again and connect Twitch once.
+- `WEB_AUTHENTICATION`, `WEB_AUTHENTICATION_USERNAME` and `WEB_AUTHENTICATION_PASSWORD` still work as the admin account. VNC (port 5900), `DISPLAY_*`, `DARK_MODE`, `KEEP_APP_RUNNING` and `CHATTY_JAVA_OPTS` no longer have a function.
+- The desktop version remains available as `ghcr.io/riseitg/docker-chatty:0.28`, but is no longer updated.
 
-Trigger manually: GitHub → **Actions** → *Build & Publish* → **Run workflow**.
-
-### One-time setup
-1. Under **Actions**, check that the first run is green.
-2. GitHub → profile → **Packages** → `docker-chatty` → **Package settings** → *Change visibility* → **Public**. Otherwise Unraid cannot pull the image without logging in.
-3. Note: GitHub pauses scheduled workflows after 60 days without activity in the repo. If that happens, re-enable it under *Actions*.
-
-## Building locally
+## Development
 
 ```bash
-docker build -t docker-chatty .                                # latest upstream version
-docker build --build-arg CHATTY_VERSION=0.28 -t docker-chatty .
+cd app && npm test                  # tests, needs Node 22 or newer, no packages to install
+docker build -t docker-chatty .     # build the image
 ```
 
-`CHATTY_VERSION` must match a release tag of Chatty (without the leading `v`).
-
-## Structure
-
 ```
-Dockerfile               jlesage/baseimage-gui (Debian) + Java 17 + fonts + Chatty (from the official release)
-startapp.sh              starts Chatty with its settings directory in /config/chatty
-docker-compose.yml       local testing without the Unraid template
+Dockerfile               Node on Alpine, no further packages
+app/server.mjs           web server, users and settings
+app/lib/                 Twitch connection, logs, accounts
+app/public/              the web page
+app/test/                tests
+docker-compose.yml       running without the Unraid template
 unraid/                  Unraid template + icon
-UPSTREAM_VERSION         last Chatty version the workflow built
 ```
 
-## Notes
-
-- The image is based on Debian rather than Alpine because Chatty ships native libraries built for glibc.
-- Fonts including color emojis (Noto) are installed so chat messages render correctly.
+[`.github/workflows/build.yml`](.github/workflows/build.yml) tests every change to `main` and publishes it as `:latest`. It also runs once a week to pick up security updates of the base image.
 
 ## License / Credits
 
-Chatty © tduva and contributors ([GPL-3.0](https://github.com/chatty/chatty/blob/master/LICENSE)). This project only packages it as a Docker image and is not affiliated with the Chatty developers. Please report problems with Chatty itself (rather than with the image) [upstream](https://github.com/chatty/chatty/issues).
+The idea, the log format and the icon come from [Chatty](https://github.com/chatty/chatty) © tduva and contributors ([GPL-3.0](https://github.com/chatty/chatty/blob/master/LICENSE)). This project is an independent web client and is not affiliated with the Chatty developers or Twitch. Please report problems [here](https://github.com/riseitG/docker-chatty/issues), not to Chatty.

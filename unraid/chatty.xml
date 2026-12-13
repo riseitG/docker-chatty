@@ -5,11 +5,11 @@
   <Registry>https://github.com/riseitG/docker-chatty/pkgs/container/docker-chatty</Registry>
   <Network>bridge</Network>
   <MyIP/>
-  <Shell>bash</Shell>
+  <Shell>sh</Shell>
   <Privileged>false</Privileged>
   <Support>https://github.com/riseitG/docker-chatty/issues</Support>
-  <Project>https://github.com/chatty/chatty</Project>
-  <Overview>Chatty (chatty/chatty), the Twitch chat client, running in a browser tab. The desktop app runs inside the container and is shown through a web-based GUI (jlesage/baseimage-gui). Settings, login and logs stay in AppData. The image is rebuilt automatically whenever a new Chatty version is released.</Overview>
+  <Project>https://github.com/riseitG/docker-chatty</Project>
+  <Overview>Twitch chat as a real web page: read and write, user list, joins/parts, and logs in the format of the Chatty desktop app. Stays connected and keeps logging while no browser is open.</Overview>
   <Category>Social: Tools:</Category>
   <WebUI>http://[IP]:[PORT:5800]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/riseitG/docker-chatty/main/unraid/chatty.xml</TemplateURL>
@@ -20,17 +20,14 @@
   <DonateText/>
   <DonateLink/>
   <Requires/>
-  <Config Name="WebUI-Port" Target="5800" Default="5800" Mode="tcp" Description="Port of the web interface" Type="Port" Display="always" Required="true" Mask="false">5800</Config>
-  <Config Name="VNC-Port" Target="5900" Default="" Mode="tcp" Description="Optional: access with a VNC client. Leave empty if not needed." Type="Port" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="AppData" Target="/config" Default="/mnt/user/appdata/chatty" Mode="rw" Description="Chatty settings, login and logs (/config/chatty), custom fonts (/config/fonts)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/chatty</Config>
-  <Config Name="Time zone" Target="TZ" Default="Europe/Berlin" Mode="" Description="Time zone for chat timestamps and logs, e.g. Europe/Berlin" Type="Variable" Display="always" Required="false" Mask="false">Europe/Berlin</Config>
-  <Config Name="Web login" Target="WEB_AUTHENTICATION" Default="0" Mode="" Description="1 = require a login for the web interface (set username and password below). REQUIRED if the page is reachable from the internet." Type="Variable" Display="always" Required="false" Mask="false">0</Config>
-  <Config Name="Web username" Target="WEB_AUTHENTICATION_USERNAME" Default="" Mode="" Description="Username for the web login" Type="Variable" Display="always" Required="false" Mask="false"></Config>
-  <Config Name="Web password" Target="WEB_AUTHENTICATION_PASSWORD" Default="" Mode="" Description="Password for the web login (use a long random one)" Type="Variable" Display="always" Required="false" Mask="true"></Config>
-  <Config Name="Dark mode" Target="DARK_MODE" Default="0" Mode="" Description="1 = dark theme for the web interface around the app" Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
-  <Config Name="Display width" Target="DISPLAY_WIDTH" Default="1920" Mode="" Description="Width of the virtual screen in pixels" Type="Variable" Display="advanced" Required="false" Mask="false">1920</Config>
-  <Config Name="Display height" Target="DISPLAY_HEIGHT" Default="1080" Mode="" Description="Height of the virtual screen in pixels" Type="Variable" Display="advanced" Required="false" Mask="false">1080</Config>
-  <Config Name="Java options" Target="CHATTY_JAVA_OPTS" Default="" Mode="" Description="Extra JVM options, e.g. -Xmx512m to limit memory" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="WebUI-Port" Target="5800" Default="5800" Mode="tcp" Description="Port of the web page" Type="Port" Display="always" Required="true" Mask="false">5800</Config>
+  <Config Name="AppData" Target="/config" Default="/mnt/user/appdata/chatty" Mode="rw" Description="Logs (/config/chatty/logs), users, channels and Twitch logins (/config/chatty-web)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/chatty</Config>
+  <Config Name="Twitch client ID" Target="TWITCH_CLIENT_ID" Default="" Mode="" Description="Client ID of your Twitch app, needed to write in chat (see README). Reading works without it." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Time zone" Target="TZ" Default="Europe/Berlin" Mode="" Description="Time zone for the logs, e.g. Europe/Berlin" Type="Variable" Display="always" Required="false" Mask="false">Europe/Berlin</Config>
+  <Config Name="Log joins/parts" Target="LOG_JOINS_PARTS" Default="0" Mode="" Description="1 = also write joins and parts to the log files" Type="Variable" Display="always" Required="false" Mask="false">0</Config>
+  <Config Name="Split logs" Target="LOG_SPLIT" Default="never|daily|weekly|monthly" Mode="" Description="Start a new log file per day, week or month" Type="Variable" Display="advanced" Required="false" Mask="false">never</Config>
+  <Config Name="Admin username" Target="WEB_USERNAME" Default="" Mode="" Description="Admin account for the login page. The admin creates further users on the website (Account button). Set together with the password; REQUIRED if the page is reachable from the internet." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Admin password" Target="WEB_PASSWORD" Default="" Mode="" Description="Password of the admin account (use a long random one). Changing it logs the admin out everywhere." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="USER_ID" Target="USER_ID" Default="99" Mode="" Description="User ID the app runs as (Unraid: 99 = nobody)" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
   <Config Name="GROUP_ID" Target="GROUP_ID" Default="100" Mode="" Description="Group ID the app runs as (Unraid: 100 = users)" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
   <Config Name="UMASK" Target="UMASK" Default="0000" Mode="" Description="Umask for created files" Type="Variable" Display="advanced" Required="false" Mask="false">0000</Config>

@@ -20,8 +20,8 @@
     </form>
     <div id="tools">
       <button id="toggle-joins" aria-pressed="true" title="Show joins and parts in chat">Joins/parts</button>
-      <button id="toggle-users" aria-pressed="true" title="Show the user list">Users</button>
-      <button id="account"></button>
+      <button id="toggle-users" aria-pressed="true" title="Show the user list">User list</button>
+      <button id="account" title="Account, Twitch login and users">Account</button>
     </div>
   </header>
 
@@ -44,17 +44,56 @@
       </div>
       <div id="user-list"></div>
     </aside>
+
+    <section id="person" hidden></section>
   </main>
 
   <form id="send">
     <input name="text" aria-label="Message" autocomplete="off" maxlength="500">
-    <button>Send</button>
+    <button id="connect" type="button" hidden>Connect Twitch</button>
+    <button id="send-button">Send</button>
   </form>
 
-  <dialog id="login">
-    <h2>Log in with Twitch</h2>
-    <div id="login-body"></div>
-    <form method="dialog"><button>Close</button></form>
+  <dialog id="account-dialog" aria-label="Account">
+    <p id="whoami"></p>
+    <p id="account-message" role="status"></p>
+
+    <section>
+      <h2>Twitch</h2>
+      <div id="twitch"></div>
+    </section>
+
+    <section id="password-section">
+      <h2>Change password</h2>
+      <form id="password-form">
+        <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+        <label>New password <input name="next" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>Repeat new password <input name="repeat" type="password" autocomplete="new-password" minlength="8" required></label>
+        <button>Change password</button>
+      </form>
+    </section>
+
+    <section id="users-section">
+      <h2>Users</h2>
+      <p class="note">Every user has their own channels and Twitch login. Admins can also manage users.</p>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Name</th><th>Role</th><th>Last login</th><th></th></tr></thead>
+          <tbody id="user-rows"></tbody>
+        </table>
+      </div>
+      <form id="create-form" autocomplete="off">
+        <label>User name <input name="username" minlength="2" maxlength="32" autocapitalize="none" autocomplete="off" required></label>
+        <label>Password <input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+        <label>Role <select name="role"><option value="user">User</option><option value="admin">Admin</option></select></label>
+        <button>Create user</button>
+      </form>
+    </section>
+
+    <div id="account-foot">
+      <button id="signout">Log out</button>
+      <button id="account-close">Close</button>
+    </div>
   </dialog>
 </body>
 </html>

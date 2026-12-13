@@ -1,8 +1,9 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { Accounts, REMEMBER_SECONDS, SESSION_SECONDS } from './lib/accounts.mjs';
 import { Chat, validChannel } from './lib/chat.mjs';
+import { userHistory } from './lib/history.mjs';
 import { Irc } from './lib/irc.mjs';
 import { ChatLog } from './lib/logs.mjs';
 import { readJson, writeJson } from './lib/store.mjs';
@@ -22,9 +23,12 @@ if (!['never', 'daily', 'weekly', 'monthly'].includes(LOG_SPLIT)) {
   fail('LOG_SPLIT must be never, daily, weekly or monthly.');
 }
 
-const AUTH = enabled(env.WEB_AUTHENTICATION);
-if (AUTH && !(env.WEB_AUTHENTICATION_USERNAME && env.WEB_AUTHENTICATION_PASSWORD)) {
-  fail('WEB_AUTHENTICATION is on, but WEB_AUTHENTICATION_USERNAME or WEB_AUTHENTICATION_PASSWORD is empty.');
+// WEB_AUTHENTICATION* are the names the desktop image uses
+const old = enabled(env.WEB_AUTHENTICATION);
+const username = (env.WEB_USERNAME || (old && env.WEB_AUTHENTICATION_USERNAME) || '').trim();
+const password = env.WEB_PASSWORD || (old && env.WEB_AUTHENTICATION_PASSWORD) || '';
+if (old || username || password) {
+  if (!username || !password) fail('For the login, set both WEB_USERNAME and WEB_PASSWORD.');
 }
 
 // --- Data folders, then continue as the unprivileged user (Unraid: 99/100) ---
@@ -52,17 +56,73 @@ try {
 }
 
 // --- Chat --------------------------------------------------------------------
+// Everyone has their own channels and Twitch login. The server is connected to
+// all channels that at least one person has open. The key '' stands for the admin
+// from the settings, and for everybody while the login is disabled.
 
+const HOUR = 3_600_000;
 const stateFile = path.join(dataDir, 'state.json');
-const clients = new Set();
+const authFile = path.join(dataDir, 'auth.json');
+const accounts = new Accounts({ dir: dataDir, username, password });
+const clients = new Set(); // {res, key, token}
 
-function broadcast(data) {
+const savedChannels = readJson(stateFile, {}).channels ?? [];
+const savedLogins = readJson(authFile, {});
+// Files from before there were users contain the data of the admin directly
+const tabs = new Map(Array.isArray(savedChannels) ? [['', savedChannels]] : Object.entries(savedChannels));
+const logins = new Map(savedLogins.access ? [['', savedLogins]] : Object.entries(savedLogins.users ?? {}));
+const twitches = new Map();
+
+const tabsOf = (key) => tabs.get(key) ?? [];
+const isOpen = (name) => [...tabs.values()].some((list) => list.includes(name));
+
+function send(client, frame) {
+  // A browser that stopped reading gets dropped and reconnects by itself
+  if (client.res.writableLength > 8_000_000) client.res.destroy();
+  else client.res.write(frame);
+}
+
+/** Channel messages only go to those who have the channel open. */
+function broadcast(data, key) {
   const frame = `data: ${JSON.stringify(data)}\n\n`;
-  for (const res of clients) {
-    // A browser that stopped reading gets dropped and reconnects by itself
-    if (res.writableLength > 8_000_000) res.destroy();
-    else res.write(frame);
+  for (const client of clients) {
+    if (key !== undefined && client.key !== key) continue;
+    if (key === undefined && data.c && !tabsOf(client.key).includes(data.c)) continue;
+    send(client, frame);
   }
+}
+
+function saveTabs(key, list) {
+  if (list) tabs.set(key, list);
+  else tabs.delete(key);
+  writeJson(stateFile, { channels: Object.fromEntries(tabs) });
+}
+
+function twitchOf(key) {
+  let twitch = twitches.get(key);
+  if (!twitch) {
+    twitch = new Twitch({ clientId: env.TWITCH_CLIENT_ID?.trim(), auth: logins.get(key) });
+    twitch.on('change', () => broadcast({ t: 'account', account: twitch.state }, key));
+    twitch.on('save', (auth) => {
+      if (auth) logins.set(key, auth);
+      else logins.delete(key);
+      writeJson(authFile, { users: Object.fromEntries(logins) }, 0o600);
+    });
+    twitches.set(key, twitch);
+  }
+  return twitch;
+}
+
+function leave(key, name) {
+  saveTabs(key, tabsOf(key).filter((n) => n !== name));
+  broadcast({ t: 'left', name }, key);
+  if (!isOpen(name)) chat.leave(name);
+}
+
+/** Closes the connections of people whose session has ended. */
+function checkSessions() {
+  if (!accounts.enabled) return;
+  for (const client of clients) if (!accounts.fromToken(client.token)) client.res.end();
 }
 
 const log = new ChatLog({
@@ -76,16 +136,23 @@ const log = new ChatLog({
 });
 const irc = new Irc();
 const chat = new Chat(irc, log);
-const twitch = new Twitch({ clientId: env.TWITCH_CLIENT_ID?.trim(), file: path.join(dataDir, 'auth.json') });
 
 irc.on('status', (connected) => {
   console.log(connected ? 'Connected to Twitch chat' : 'Connection to Twitch chat lost, reconnecting');
 });
-chat.on('out', broadcast);
-twitch.on('change', () => broadcast({ t: 'account', account: twitch.state }));
-for (const name of readJson(stateFile, {}).channels ?? []) if (validChannel(name)) chat.join(name);
-chat.on('channels', () => writeJson(stateFile, { channels: chat.names }));
-setInterval(() => clients.forEach((res) => res.write(': ping\n\n')), 25_000).unref();
+chat.on('out', (data) => broadcast(data));
+for (const [key, list] of tabs) {
+  if (key && !accounts.get(key)) tabs.delete(key);
+  else tabs.set(key, list.filter(validChannel));
+}
+for (const name of new Set([...tabs.values()].flat())) chat.join(name);
+
+const validateLogins = () => [...logins.keys()].forEach((key) => twitchOf(key).validate());
+setInterval(validateLogins, HOUR).unref();
+setInterval(() => {
+  checkSessions();
+  for (const client of clients) send(client, ': ping\n\n');
+}, 25_000).unref();
 
 // --- Web server --------------------------------------------------------------
 
@@ -101,14 +168,23 @@ const files = new Map(fs.readdirSync(PUBLIC).map((name) => [
 ]));
 files.set('/', files.get('/index.html'));
 
-const digest = (text) => crypto.createHash('sha256').update(text).digest();
-const expected = AUTH && digest(`${env.WEB_AUTHENTICATION_USERNAME}:${env.WEB_AUTHENTICATION_PASSWORD}`);
+const COOKIE = 'chatty_session';
+const PUBLIC_FILES = new Set(['/login.html', '/login.js', '/style.css', '/icon.png']);
+const ANONYMOUS = { username: null, role: 'admin', builtin: true, key: '' };
 
-function authorized(req) {
-  if (!AUTH) return true;
-  const [scheme, value] = (req.headers.authorization ?? '').split(' ');
-  return scheme.toLowerCase() === 'basic'
-    && crypto.timingSafeEqual(digest(Buffer.from(value ?? '', 'base64').toString()), expected);
+const cookie = (req) => req.headers.cookie?.split(/; */).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+
+function setCookie(req, res, value, maxAge) {
+  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  const age = maxAge === undefined ? '' : `; Max-Age=${maxAge}`;
+  res.setHeader('Set-Cookie', `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax${secure}${age}`);
+}
+
+/** Behind a reverse proxy in the local network, the last forwarded address is the visitor. */
+function clientIp(req) {
+  const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+  const local = /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd])/.test(ip);
+  return (local && req.headers['x-forwarded-for']?.split(',').pop().trim()) || ip;
 }
 
 async function readBody(req) {
@@ -119,38 +195,125 @@ async function readBody(req) {
     if (body.length > 10_000) throw new UserError('Request too large.');
   }
   try {
-    return JSON.parse(body || '{}') ?? {};
+    const data = JSON.parse(body || '{}');
+    return data && typeof data === 'object' ? data : {};
   } catch {
     throw new UserError('Invalid request.');
   }
 }
 
+const channelName = (value) => String(value ?? '').trim().toLowerCase()
+  // Also accepts "#name" and a copied twitch.tv address
+  .replace(/^(https?:\/\/)?((www|m)\.)?twitch\.tv\//, '')
+  .replace(/^#/, '')
+  .replace(/[/?].*$/, '');
+
+/** One of the channels this person has open, plus the name of someone in it. */
+function person({ channel, login }, { key }) {
+  if (!tabsOf(key).includes(channel)) throw new UserError('This channel is not open.');
+  if (!validChannel(String(login))) throw new UserError('That is not a valid user name.');
+  return { channel, login: String(login) };
+}
+
+// Called with the request data and {user, key, req, res}
 const actions = {
-  async join({ channel }) {
-    // Also accepts "#name" and a copied twitch.tv address
-    const name = String(channel ?? '').trim().toLowerCase()
-      .replace(/^(https?:\/\/)?((www|m)\.)?twitch\.tv\//, '')
-      .replace(/^#/, '')
-      .replace(/[/?].*$/, '');
+  join({ channel }, { key }) {
+    const name = channelName(channel);
     if (!validChannel(name)) throw new UserError('That is not a valid channel name.');
-    chat.join(name);
+    if (!tabsOf(key).includes(name)) {
+      if (!isOpen(name)) chat.join(name);
+      saveTabs(key, [...tabsOf(key), name]);
+      broadcast({ t: 'channel', channel: chat.snapshot(name) }, key);
+    }
     return { channel: name };
   },
-  async leave({ channel }) {
-    chat.leave(String(channel));
+  leave({ channel }, { key }) {
+    if (tabsOf(key).includes(channel)) leave(key, channel);
   },
-  async send({ channel, text }) {
+  order({ channels }, { key }) {
+    const mine = tabsOf(key);
+    const wanted = new Set(Array.isArray(channels) ? channels.filter((n) => mine.includes(n)) : []);
+    // Channels opened meanwhile in another window stay at the end
+    const list = [...new Set([...wanted, ...mine])];
+    saveTabs(key, list);
+    broadcast({ t: 'order', channels: list }, key);
+  },
+  async send({ channel, text }, { key }) {
     const message = String(text ?? '').trim();
     if (!message) return;
     if ([...message].length > 500) throw new UserError('Messages can have at most 500 characters.');
     // Never post an unsupported command publicly, e.g. "/ban someone"
     if (message.startsWith('/')) throw new UserError('Chat commands are not supported.');
-    const roomId = chat.roomId(String(channel));
+    const roomId = tabsOf(key).includes(channel) && chat.roomId(channel);
     if (!roomId) throw new UserError('The channel is not connected yet.');
-    await twitch.send(roomId, message);
+    await twitchOf(key).send(roomId, message);
   },
-  login: () => twitch.startLogin(),
-  logout: () => twitch.logout(),
+  async user(body, { key }) {
+    const { channel, login } = person(body, { key });
+    const twitch = twitchOf(key);
+    const me = twitch.state.login;
+    let account = null;
+    let note = '';
+    if (me) {
+      const moderates = me === channel || /^[~@]/.test(chat.profile(channel, me).symbols ?? '');
+      try {
+        account = await twitch.userInfo(login, chat.roomId(channel), moderates);
+        if (!account) note = 'Twitch does not know this account (banned, deleted or renamed).';
+      } catch (err) {
+        note = err instanceof UserError ? err.message : 'Twitch could not be reached.';
+      }
+    } else {
+      note = 'Log in with Twitch to see the account age and followers.';
+    }
+    return { chat: chat.profile(channel, login), account, note };
+  },
+  history(body, session) {
+    const { channel, login } = person(body, session);
+    return userHistory(logDir, channel, login, body.cursor);
+  },
+  'twitch-login': (_, { key }) => twitchOf(key).startLogin(),
+  'twitch-logout': (_, { key }) => twitchOf(key).logout(),
+
+  async password({ current, password: next }, { user, req, res }) {
+    if (user.username === null) throw new UserError('The login is disabled.');
+    await accounts.changeOwnPassword(user, current, next);
+    setCookie(req, res, accounts.token(user.username, SESSION_SECONDS));
+    checkSessions();
+  },
+};
+
+const requireLogin = () => {
+  if (!accounts.enabled) throw new UserError('To create users, set WEB_USERNAME and WEB_PASSWORD in the Docker settings.');
+};
+const notSelf = (username, user) => {
+  if (String(username).toLowerCase() === user.key) throw new UserError('You cannot do this to your own account.');
+};
+const adminActions = {
+  users: () => ({ users: accounts.list() }),
+  async 'user-create'(body) {
+    requireLogin();
+    await accounts.create(body);
+    console.log(`User created: ${body.username}`);
+  },
+  async 'user-update'({ username: name, password: next, role, disabled }, { user }) {
+    requireLogin();
+    notSelf(name, user);
+    await accounts.update(name, { password: next, role, disabled });
+    checkSessions();
+  },
+  async 'user-delete'({ username: name }, { user }) {
+    requireLogin();
+    notSelf(name, user);
+    accounts.delete(name);
+    console.log(`User deleted: ${name}`);
+    checkSessions();
+    const key = String(name).toLowerCase();
+    const list = tabsOf(key);
+    saveTabs(key, null);
+    for (const channel of list) if (!isOpen(channel)) chat.leave(channel);
+    if (logins.has(key)) await twitchOf(key).logout();
+    twitches.delete(key);
+  },
 };
 
 const server = http.createServer(async (req, res) => {
@@ -165,12 +328,19 @@ const server = http.createServer(async (req, res) => {
     + "frame-ancestors 'self'; base-uri 'none'; form-action 'self'");
 
   if (pathname === '/healthz') return json(200, { ok: true });
-  if (!authorized(req)) {
-    // Slow down password guessing
-    if (req.headers.authorization) await new Promise((r) => setTimeout(r, 1000));
-    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Chatty", charset="UTF-8"' });
-    return res.end('Login required');
+  const redirect = (target) => {
+    res.writeHead(303, { Location: target, 'Cache-Control': 'no-store' });
+    res.end();
+  };
+
+  const token = cookie(req);
+  const user = accounts.enabled ? accounts.fromToken(token) : ANONYMOUS;
+  const action = pathname.startsWith('/api/') ? pathname.slice(5) : '';
+  const isLogin = action === 'login' && accounts.enabled;
+  if (!user && !isLogin && !PUBLIC_FILES.has(pathname)) {
+    return action ? json(401, { error: 'Please log in.' }) : redirect('login.html');
   }
+  if (user && pathname === '/login.html') return redirect('./');
 
   if (req.method === 'GET' && pathname === '/api/events') {
     res.writeHead(200, {
@@ -178,19 +348,40 @@ const server = http.createServer(async (req, res) => {
       'Cache-Control': 'no-store',
       'X-Accel-Buffering': 'no', // nginx must not hold messages back
     });
-    const snapshot = { t: 'snapshot', connected: irc.connected, account: twitch.state, channels: chat.snapshot() };
+    const snapshot = {
+      t: 'snapshot',
+      connected: irc.connected,
+      me: { ...Accounts.public(user), loginEnabled: accounts.enabled },
+      account: twitchOf(user.key).state,
+      channels: tabsOf(user.key).map((name) => chat.snapshot(name)),
+    };
     res.write(`retry: 2000\ndata: ${JSON.stringify(snapshot)}\n\n`);
-    clients.add(res);
-    res.on('close', () => clients.delete(res));
+    const client = { res, key: user.key, token };
+    clients.add(client);
+    res.on('close', () => clients.delete(client));
     return undefined;
   }
 
-  const action = pathname.startsWith('/api/') ? pathname.slice(5) : '';
-  if (req.method === 'POST' && Object.hasOwn(actions, action)) {
+  if (req.method === 'POST' && action) {
     // Other websites cannot make a browser send this type (CSRF protection)
     if (!req.headers['content-type']?.startsWith('application/json')) return json(415, { error: 'JSON expected.' });
     try {
-      return json(200, (await actions[action](await readBody(req))) ?? {});
+      if (isLogin) {
+        const { username: name, password: given, remember } = await readBody(req);
+        const { username: found } = await accounts.login(clientIp(req), name, given);
+        const seconds = remember ? REMEMBER_SECONDS : SESSION_SECONDS;
+        setCookie(req, res, accounts.token(found, seconds), remember ? seconds : undefined);
+        return json(200, {});
+      }
+      if (action === 'logout') {
+        setCookie(req, res, '', 0);
+        return json(200, {});
+      }
+      const isAdmin = Object.hasOwn(adminActions, action);
+      if (isAdmin && user.role !== 'admin') return json(403, { error: 'Only admins can do this.' });
+      const run = isAdmin ? adminActions[action] : Object.hasOwn(actions, action) && actions[action];
+      if (!run) return json(404, { error: 'Not found.' });
+      return json(200, (await run(await readBody(req), { user, key: user.key, req, res })) ?? {});
     } catch (err) {
       if (err instanceof UserError) return json(400, { error: err.message });
       console.error(err);
@@ -206,9 +397,11 @@ const server = http.createServer(async (req, res) => {
 server.on('error', (err) => fail(err.message));
 server.listen(PORT, () => {
   console.log(`Chatty Web ${env.BUILD_REVISION || 'dev'} listening on port ${PORT}, logs in ${logDir}`);
-  if (!twitch.clientId) console.log('TWITCH_CLIENT_ID is not set: chat can be read but not written.');
+  if (accounts.enabled) console.log(`Login enabled, ${accounts.list().length} user(s)`);
+  else console.log('WARNING: No login (WEB_USERNAME and WEB_PASSWORD are not set). Do not make this page public!');
+  if (!env.TWITCH_CLIENT_ID?.trim()) console.log('TWITCH_CLIENT_ID is not set: chat can be read but not written.');
   irc.connect();
-  twitch.validate();
+  validateLogins();
 });
 
 let stopping = false;

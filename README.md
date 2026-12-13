@@ -81,6 +81,9 @@ A separate, small Twitch client as a real web page, without Java and without the
 - read and write in chat, several channels, Twitch emotes
 - user list on the right
 - joins and parts in the chat
+- click a name to see the account (age, followers, subscription) and the person's messages from the log
+- tabs can be moved by dragging (touch: press and hold, keyboard: Ctrl+Shift+arrow)
+- login page with several users
 - logs in the same format and location as Chatty (`/config/chatty/logs/#channel.log`), also while no browser is open
 
 ```sh
@@ -95,20 +98,24 @@ There is also a [docker-compose.yml](web/docker-compose.yml) and an [Unraid temp
 
 1. At [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps), register an application: any name, OAuth redirect URL `http://localhost`, client type **Public**.
 2. Set its client ID as `TWITCH_CLIENT_ID`.
-3. Click **Log in** on the page and confirm the code on Twitch.
+3. On the page, click **Connect Twitch** and confirm the code on Twitch.
 
 | Variable | Default | |
 |---|---|---|
+| `WEB_USERNAME` / `WEB_PASSWORD` | empty | Admin account. Both set: the page requires a login |
 | `TWITCH_CLIENT_ID` | empty | Client ID of the Twitch app |
 | `LOG_JOINS_PARTS` | `0` | `1` = also write joins and parts to the log (off in Chatty by default, too) |
 | `LOG_SPLIT` | `never` | `daily`, `weekly` or `monthly` = separate log files, like Chatty's setting |
 
-`USER_ID`, `GROUP_ID`, `UMASK`, `TZ` and `WEB_AUTHENTICATION*` work as described above.
+`USER_ID`, `GROUP_ID`, `UMASK` and `TZ` work as described above.
+
+**Users:** The account from `WEB_USERNAME` / `WEB_PASSWORD` is always an admin and can only be changed there, so you cannot lock yourself out. Admins create, disable and delete further users with the button at the top right. Every user has their own channels and their own Twitch login. Passwords are stored as salted hashes in `/config/chatty-web/users.json`. After 5 failed attempts, an address is locked for 15 minutes. If the page is reachable from the internet, also use HTTPS (see [above](#access-from-the-internet)).
 
 Good to know:
 
 - To continue existing logs, use the same `/config` folder as the desktop version, but do not run both on it at the same time. Otherwise every message is logged twice.
 - Twitch reports joins and parts in batches every one to two minutes. Channels with more than 1000 viewers get no full user list.
+- The account age and followers need a connected Twitch account. "Following since" is only visible in channels you moderate; Twitch accounts connected before this feature must be connected again for it.
 - Chat commands such as `/ban` are not supported.
 
 ## Tags

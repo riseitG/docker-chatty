@@ -60,12 +60,17 @@ jobs:
           trap 'docker logs chatty-web' ERR
           mkdir -p "$RUNNER_TEMP/config"
           docker run -d --name chatty-web -p 5800:5800 -e USER_ID=99 -e GROUP_ID=100 \
+            -e WEB_USERNAME=admin -e WEB_PASSWORD=smoke-test \
             -v "$RUNNER_TEMP/config:/config" chatty-web-test:latest
           for i in $(seq 1 30); do curl -fs http://localhost:5800/healthz && break; sleep 1; done
-          curl -fsS http://localhost:5800/ | grep -qi "<html"
+          # nothing but the login page is reachable without a login
+          curl -fsSL http://localhost:5800/ | grep -q "login-form"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5800/api/events)" = 401
+          curl -fsS -c cookies -H 'Content-Type: application/json' \
+            -d '{"username":"admin","password":"smoke-test"}' http://localhost:5800/api/login
           # runs as the unprivileged Unraid user and can save channels
           docker exec chatty-web grep -E "^Uid:\s+99\s+99\s" /proc/1/status
-          curl -fsS -H 'Content-Type: application/json' -d '{"channel":"twitchdev"}' http://localhost:5800/api/join
+          curl -fsS -b cookies -H 'Content-Type: application/json' -d '{"channel":"twitchdev"}' http://localhost:5800/api/join
           grep -q twitchdev "$RUNNER_TEMP/config/chatty-web/state.json"
           docker stop chatty-web
           docker logs chatty-web

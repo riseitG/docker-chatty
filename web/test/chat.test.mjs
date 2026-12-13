@@ -49,7 +49,7 @@ test('user list follows names, joins, parts and chatters', async () => {
   const { chat, log, receive } = setup();
   receive(...NAMES, ':cora!cora@x JOIN #chan', ':anna!anna@x PART #chan',
     '@display-name=Dora;badges=moderator/1;mod=1 :dora!dora@x PRIVMSG #chan :hi');
-  assert.deepEqual(chat.snapshot()[0].users, [['bert', 'bert', ''], ['cora', 'cora', ''], ['dora', 'Dora', '@']]);
+  assert.deepEqual(chat.snapshot('chan').users, [['bert', 'bert', ''], ['cora', 'cora', ''], ['dora', 'Dora', '@']]);
   await log.close();
 });
 
@@ -57,7 +57,7 @@ test('joins and parts that arrive together become one line', async () => {
   const { chat, log, receive } = setup();
   receive(...NAMES, ':a!a@x JOIN #chan', ':b!b@x JOIN #chan', ':a!a@x JOIN #chan', ':b!b@x PART #chan');
   await new Promise((r) => setTimeout(r, 400));
-  assert.deepEqual(chat.snapshot()[0].events.map((e) => [e.k, e.names]), [['join', ['a', 'b']], ['part', ['b']]]);
+  assert.deepEqual(chat.snapshot('chan').events.map((e) => [e.k, e.users.map((u) => u[0])]), [['join', ['a', 'b']], ['part', ['b']]]);
   await log.close();
 });
 
@@ -99,7 +99,7 @@ test('bans and deletions mark messages', async () => {
   const { chat, log, receive } = setup();
   receive('@id=m1 :bert!bert@x PRIVMSG #chan :one', '@id=m2 :anna!anna@x PRIVMSG #chan :two',
     '@login=bert;target-msg-id=m1 :tmi.twitch.tv CLEARMSG #chan :one', ':tmi.twitch.tv CLEARCHAT #chan :anna');
-  const [one, two] = chat.snapshot()[0].events;
+  const [one, two] = chat.snapshot('chan').events;
   assert.ok(one.deleted && two.deleted);
   await log.close();
 });
@@ -107,9 +107,9 @@ test('bans and deletions mark messages', async () => {
 test('losing the connection empties the user list', async () => {
   const { chat, irc, log, receive } = setup();
   receive(...NAMES);
-  assert.equal(chat.snapshot()[0].joined, true);
+  assert.equal(chat.snapshot('chan').joined, true);
   irc.emit('status', false);
-  assert.deepEqual([chat.snapshot()[0].joined, chat.snapshot()[0].users], [false, []]);
+  assert.deepEqual([chat.snapshot('chan').joined, chat.snapshot('chan').users], [false, []]);
   await log.close();
 });
 

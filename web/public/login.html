@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="dark light">
+  <title>Log in - Chatty</title>
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="login.js" type="module"></script>
+</head>
+<body class="login-page">
+  <form id="login-form" method="post">
+    <h1><img src="icon.png" alt="" width="40" height="40">Chatty</h1>
+    <label>User name
+      <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+    </label>
+    <label>Password
+      <input name="password" type="password" autocomplete="current-password" required>
+    </label>
+    <label class="check"><input name="remember" type="checkbox"> Stay logged in for 30 days</label>
+    <p id="login-error" role="alert" hidden></p>
+    <button class="primary">Log in</button>
+  </form>
+</body>
+</html>

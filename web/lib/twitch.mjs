@@ -1,12 +1,12 @@
-// Twitch login (device code flow: no client secret and no public URL needed)
-// and sending of chat messages.
+// Twitch login of one user (device code flow: no client secret and no public URL
+// needed), sending of chat messages and account information.
 import { EventEmitter } from 'node:events';
-import { readJson, writeJson } from './store.mjs';
 
 const ID = 'https://id.twitch.tv/oauth2';
 const API = 'https://api.twitch.tv/helix';
-const SCOPE = 'user:write:chat';
-const HOUR = 3_600_000;
+const FOLLOWERS = 'moderator:read:followers'; // "following since" in channels you moderate
+const SCOPE = `user:write:chat ${FOLLOWERS}`;
+const CACHE_TIME = 10 * 60_000;
 
 /** An error whose message is meant for the person in front of the browser. */
 export class UserError extends Error {}
@@ -14,21 +14,19 @@ export class UserError extends Error {}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const request = (url, options = {}) => fetch(url, { ...options, signal: AbortSignal.timeout(15_000) });
 
-/** Emits: change (login state) */
+/** Emits: change (login state), save(auth or null) */
 export class Twitch extends EventEmitter {
-  #auth = null; // {access, refresh, login, userId}
+  #auth; // {access, refresh, login, userId, scopes} or null
+  #cache = new Map(); // account information
   #refreshing = null;
   #attempt = 0;
 
-  constructor({ clientId, file }) {
+  constructor({ clientId, auth = null }) {
     super();
     this.clientId = clientId;
-    this.file = file;
     this.pending = null; // {code, url} while waiting for the user
     this.error = '';
-    if (clientId) this.#auth = readJson(file, null);
-    // Twitch requires apps to validate their token hourly
-    setInterval(() => this.validate(), HOUR).unref();
+    this.#auth = clientId ? auth : null;
   }
 
   get state() {
@@ -49,7 +47,7 @@ export class Twitch extends EventEmitter {
 
   #save(auth) {
     this.#auth = auth;
-    writeJson(this.file, auth, 0o600);
+    this.emit('save', auth);
     this.emit('change');
   }
 
@@ -109,9 +107,10 @@ export class Twitch extends EventEmitter {
     const res = await request(`${ID}/validate`, { headers: { Authorization: `OAuth ${token}` } });
     if (!res.ok) throw Object.assign(new Error(`Token check failed (${res.status})`), { status: res.status });
     const data = await res.json();
-    return { login: data.login, userId: data.user_id };
+    return { login: data.login, userId: data.user_id, scopes: data.scopes ?? [] };
   }
 
+  /** Twitch requires apps to do this hourly. */
   async validate() {
     if (!this.#auth) return;
     try {
@@ -149,30 +148,69 @@ export class Twitch extends EventEmitter {
     if (token) await this.#post('revoke', { token }).catch(() => {});
   }
 
-  #sendRequest(roomId, message) {
-    if (!this.#auth) throw new UserError('Log in with Twitch to write in chat.');
-    return request(`${API}/chat/messages`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.#auth.access}`,
-        'Client-Id': this.clientId,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ broadcaster_id: roomId, sender_id: this.#auth.userId, message }),
-    });
+  /** Calls the Twitch API and renews an expired token once. */
+  async #api(path, body) {
+    const call = () => {
+      if (!this.#auth) throw new UserError('Log in with Twitch first.');
+      return request(`${API}/${path}`, {
+        method: body ? 'POST' : 'GET',
+        headers: {
+          Authorization: `Bearer ${this.#auth.access}`,
+          'Client-Id': this.clientId,
+          'Content-Type': 'application/json',
+        },
+        body: body && JSON.stringify(body),
+      });
+    };
+    let res = await call();
+    if (res.status === 401) {
+      await this.#refresh();
+      res = await call();
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new UserError(`Twitch: ${data.message ?? res.status}`);
+    return data;
   }
 
   async send(roomId, message) {
-    let res = await this.#sendRequest(roomId, message);
-    if (res.status === 401) {
-      await this.#refresh();
-      res = await this.#sendRequest(roomId, message);
+    const { data } = await this.#api('chat/messages', {
+      broadcaster_id: roomId, sender_id: this.#auth?.userId, message,
+    });
+    if (!data?.[0]?.is_sent) {
+      throw new UserError(`Message not sent: ${data?.[0]?.drop_reason?.message ?? 'rejected by Twitch'}`);
     }
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new UserError(`Message not sent: ${data.message ?? res.status}`);
-    const result = data.data?.[0];
-    if (!result?.is_sent) {
-      throw new UserError(`Message not sent: ${result?.drop_reason?.message ?? 'rejected by Twitch'}`);
-    }
+  }
+
+  /**
+   * Public account information, plus since when the account follows the channel.
+   * Twitch tells that only to moderators: "followedAt" is undefined if unknown
+   * and null if not following.
+   */
+  async userInfo(login, roomId, moderates) {
+    const key = `${login} ${roomId} ${moderates}`;
+    const cached = this.#cache.get(key);
+    if (cached && Date.now() - cached.at < CACHE_TIME) return cached.info;
+
+    const user = (await this.#api(`users?login=${login}`)).data?.[0];
+    if (!user) return null; // banned or renamed
+    const canSeeFollow = moderates && roomId && this.#auth?.scopes?.includes(FOLLOWERS);
+    const [followers, follow] = await Promise.all([
+      this.#api(`channels/followers?broadcaster_id=${user.id}&first=1`).catch(() => null),
+      canSeeFollow
+        ? this.#api(`channels/followers?broadcaster_id=${roomId}&user_id=${user.id}`).catch(() => null)
+        : null,
+    ]);
+    const info = {
+      id: user.id,
+      created: user.created_at,
+      type: [user.type, user.broadcaster_type].filter(Boolean).join(', '),
+      description: user.description,
+      avatar: user.profile_image_url,
+      followers: followers?.total,
+      followedAt: follow ? follow.data?.[0]?.followed_at ?? null : undefined,
+    };
+    if (this.#cache.size > 500) this.#cache.clear();
+    this.#cache.set(key, { at: Date.now(), info });
+    return info;
   }
 }

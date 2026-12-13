@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 const HISTORY = 500;
 const BATCH_TIME = 300; // Twitch reports joins/parts in bursts, show each burst as one line
 const CHATTER_TIMEOUT = 30 * 60_000;
+const MAX_PROFILES = 20_000; // per channel
 
 export const validChannel = (name) => /^[a-z0-9_]{1,25}$/.test(name);
 
@@ -35,7 +36,7 @@ export function parseEmotes(tag) {
   return out.sort((a, b) => a[1] - b[1]);
 }
 
-/** Emits: out(object) with everything browsers need to know, channels() when the list changes */
+/** Emits: out(object) with everything browsers need to know; "c" names the channel */
 export class Chat extends EventEmitter {
   #channels = new Map();
   #nextId = 1;
@@ -52,14 +53,17 @@ export class Chat extends EventEmitter {
     setInterval(() => this.#expire(), 60_000).unref();
   }
 
-  get names() { return [...this.#channels.keys()]; }
-
   roomId(name) { return this.#channels.get(name)?.roomId; }
 
-  snapshot() {
-    return [...this.#channels.values()].map((ch) => ({
-      name: ch.name, joined: ch.joined, events: ch.events, users: this.#userList(ch),
-    }));
+  snapshot(name) {
+    const ch = this.#channels.get(name);
+    return { name, joined: ch.joined, events: ch.events, users: this.#userList(ch) };
+  }
+
+  /** What chat itself tells about someone: {name, symbols, id, color, months, messages, firstSeen} */
+  profile(name, login) {
+    const ch = this.#channels.get(name);
+    return { ...ch?.users.get(login), ...ch?.profiles.get(login) };
   }
 
   #userList(ch) {
@@ -74,11 +78,10 @@ export class Chat extends EventEmitter {
       roomId: null,
       events: [],
       users: new Map(), // login -> {name, symbols, listed, seen}
+      profiles: new Map(), // login -> what the messages of this person said, also after they left
       batch: null,
       batchTimer: null,
     });
-    this.emit('out', { t: 'channel', channel: { name, joined: false, events: [], users: [] } });
-    this.emit('channels');
     this.irc.join(name);
   }
 
@@ -90,8 +93,6 @@ export class Chat extends EventEmitter {
     this.#channels.delete(name);
     this.log.line(name, `You have left #${name}`);
     this.log.closeChannel(name);
-    this.emit('out', { t: 'left', c: name });
-    this.emit('channels');
   }
 
   #reset(ch) {
@@ -144,7 +145,7 @@ export class Chat extends EventEmitter {
     ch.batch = null;
     const users = batch.kind === 'join' ? { add: batch.users } : { remove: batch.users.map((u) => u[0]) };
     this.emit('out', { t: 'users', c: ch.name, ...users });
-    this.#event(ch, { k: batch.kind, names: batch.users.map((u) => u[1]) });
+    this.#event(ch, { k: batch.kind, users: batch.users.map((u) => [u[0], u[1]]) });
   }
 
   /** Twitch does not report joins for everyone, so people who write are added too. */
@@ -156,6 +157,18 @@ export class Chat extends EventEmitter {
     if (old?.name !== name || old?.symbols !== symbols) {
       this.emit('out', { t: 'users', c: ch.name, add: [[login, name, symbols]] });
     }
+    const profile = ch.profiles.get(login);
+    ch.profiles.delete(login); // keeps the most recent ones at the end
+    ch.profiles.set(login, {
+      name,
+      symbols,
+      id: tags['user-id'],
+      color: tags.color,
+      months: Number(/(?:subscriber|founder)\/(\d+)/.exec(tags['badge-info'])?.[1]) || 0,
+      firstSeen: profile?.firstSeen ?? Date.now(),
+      messages: (profile?.messages ?? 0) + 1,
+    });
+    if (ch.profiles.size > MAX_PROFILES) ch.profiles.delete(ch.profiles.keys().next().value);
     return { name, symbols };
   }
 
@@ -219,7 +232,7 @@ export class Chat extends EventEmitter {
         }
         const duration = Number(tags['ban-duration']) || 0;
         this.#markDeleted(ch, (e) => e.login === text);
-        this.#event(ch, { k: 'ban', name: ch.users.get(text)?.name ?? text, duration });
+        this.#event(ch, { k: 'ban', login: text, name: ch.users.get(text)?.name ?? text, duration });
         this.log.compact(ch.name, 'BAN', duration ? `${text} (${duration}s)` : text);
         break;
       }

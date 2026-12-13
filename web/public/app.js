@@ -1,6 +1,10 @@
+import { openAccount, renderMe, renderTwitch } from './account.js';
+import { closePerson, openPerson, personEvent } from './person.js';
+import { sortable } from './sortable.js';
+import { $, appendText, button, el, request, toLogin } from './ui.js';
+
 const MAX_LINES = 500;
 const MAX_NAMES = 30; // per join/part line
-const $ = (selector) => document.querySelector(selector);
 const lines = $('#lines');
 const sendForm = $('#send');
 const input = sendForm.elements.text;
@@ -8,17 +12,10 @@ const dark = matchMedia('(prefers-color-scheme: dark)');
 
 const channels = new Map(); // name -> {name, joined, events, users: Map(login -> [login, name, symbols]), unread, draft}
 let active = null;
-let account = { configured: false, login: null, pending: null, error: '' };
+let account = { configured: false, login: null, pending: null, error: '' }; // Twitch
 let online = false; // browser <-> server
 let connected = false; // server <-> Twitch
 let follow = true; // keep scrolled to the newest line
-
-function el(tag, className, ...children) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  node.append(...children);
-  return node;
-}
 
 // --- Preferences -------------------------------------------------------------
 
@@ -30,15 +27,15 @@ function store(key, value) {
 }
 
 function toggle(id, className, initial) {
-  const button = $(id);
+  const control = $(id);
   const apply = (on) => {
-    button.setAttribute('aria-pressed', on);
+    control.setAttribute('aria-pressed', on);
     document.body.classList.toggle(className, !on);
     if (follow) toBottom();
   };
   apply(load(className, initial) === '1');
-  button.onclick = () => {
-    const on = button.getAttribute('aria-pressed') !== 'true';
+  control.onclick = () => {
+    const on = control.getAttribute('aria-pressed') !== 'true';
     store(className, on ? '1' : '0');
     apply(on);
     renderUsersSoon();
@@ -56,22 +53,14 @@ function showError(text) {
   renderBanner();
 }
 
-async function api(action, data = {}) {
-  let res;
+/** Calls the server and shows an error as a banner. Returns null if it failed. */
+async function api(action, data) {
   try {
-    res = await fetch(`api/${action}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    });
-  } catch {
-    showError('The server cannot be reached.');
+    return await request(action, data);
+  } catch (err) {
+    showError(err.message);
     return null;
   }
-  const result = await res.json().catch(() => ({}));
-  if (res.ok) return result;
-  showError(result.error ?? `Request failed (${res.status}).`);
-  return null;
 }
 
 const toChannel = (c) => ({ ...c, users: new Map(c.users.map((u) => [u[0], u])), unread: false, draft: '' });
@@ -86,8 +75,9 @@ const handlers = {
     }
     connected = m.connected;
     account = m.account;
+    renderMe(m.me);
     const wanted = active ?? load('channel', '');
-    if (active) channels.get(active) && (channels.get(active).draft = input.value);
+    if (channels.has(active)) channels.get(active).draft = input.value;
     active = null;
     open(channels.has(wanted) ? wanted : [...channels.keys()][0] ?? null);
     renderAccount();
@@ -98,11 +88,18 @@ const handlers = {
     renderTabs();
   },
   left(m) {
-    channels.delete(m.c);
-    if (active === m.c) open([...channels.keys()][0] ?? null);
+    channels.delete(m.name);
+    if (active === m.name) open([...channels.keys()][0] ?? null);
+    renderTabs();
+  },
+  order(m) {
+    const old = new Map(channels);
+    channels.clear();
+    for (const name of m.channels) if (old.has(name)) channels.set(name, old.get(name));
     renderTabs();
   },
   event(m, ch) {
+    personEvent(m.c, m.e);
     ch.events.push(m.e);
     if (ch.events.length > MAX_LINES) ch.events.shift();
     if (m.c === active) addLine(m.e);
@@ -156,8 +153,14 @@ function connect() {
   source.onerror = () => {
     online = false;
     renderBanner();
-    // The browser retries by itself, except after an HTTP error
-    if (source.readyState === EventSource.CLOSED) setTimeout(connect, 5000);
+    // The browser retries by itself, except after an HTTP error such as an ended session
+    if (source.readyState === EventSource.CLOSED) {
+      setTimeout(async () => {
+        const res = await fetch('./', { redirect: 'manual', cache: 'no-store' }).catch(() => null);
+        if (res?.type === 'opaqueredirect') toLogin();
+        else connect();
+      }, 2000);
+    }
   };
 }
 
@@ -175,20 +178,6 @@ function nickColor(color, login) {
   return dark.matches
     ? `oklch(from ${color} max(l, .72) c h)`
     : `oklch(from ${color} min(l, .52) c h)`;
-}
-
-function appendText(parent, text) {
-  let last = 0;
-  for (const match of text.matchAll(/https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]']/g)) {
-    parent.append(text.slice(last, match.index));
-    const a = el('a', '', match[0]);
-    a.href = match[0];
-    a.target = '_blank';
-    a.rel = 'noreferrer noopener';
-    parent.append(a);
-    last = match.index + match[0].length;
-  }
-  parent.append(text.slice(last));
 }
 
 function messageText(e) {
@@ -212,16 +201,20 @@ function messageText(e) {
   return span;
 }
 
-function nickButton(className, login, name) {
-  const button = el('button', className, name);
-  button.type = 'button';
-  button.title = name.toLowerCase() === login ? `Mention ${name}` : `Mention ${name} (${login})`;
-  button.onclick = () => mention(login, name);
-  return button;
+/** A name that opens the information about this person. */
+function nickButton(className, login, name, symbols) {
+  const node = button(name, () => openPerson({
+    channel: active,
+    login,
+    name,
+    symbols: channels.get(active)?.users.get(login)?.[2] ?? symbols,
+    onMention: account.login ? () => mention(login, name) : null,
+  }), className);
+  if (name.toLowerCase() !== login) node.title = login;
+  return node;
 }
 
 function mention(login, name) {
-  if (input.disabled) return;
   const nick = name.toLowerCase() === login ? name : login;
   const gap = input.value && !input.value.endsWith(' ') ? ' ' : '';
   input.value += `${gap}@${nick} `;
@@ -229,13 +222,13 @@ function mention(login, name) {
 }
 
 /** Twitch can report hundreds of people at once, so long lists start collapsed. */
-function nameList(names) {
-  const span = el('span', '', names.slice(0, MAX_NAMES).join(', '));
-  if (names.length > MAX_NAMES) {
-    const more = el('button', 'more', `and ${names.length - MAX_NAMES} more`);
-    more.type = 'button';
-    more.onclick = () => { span.textContent = names.join(', '); };
-    span.append(' ', more);
+function nameList(users, limit = MAX_NAMES) {
+  const span = el('span', 'names');
+  users.slice(0, limit).forEach(([login, name], i) => {
+    span.append(i ? ', ' : '', nickButton('nick', login, name));
+  });
+  if (users.length > limit) {
+    span.append(' ', button(`and ${users.length - limit} more`, () => span.replaceWith(nameList(users, Infinity)), 'more'));
   }
   return span;
 }
@@ -249,7 +242,7 @@ function line(e) {
   switch (e.k) {
     case 'msg': {
       if (e.symbols) row.append(el('span', 'sym', e.symbols));
-      const nick = nickButton('nick', e.login, e.name);
+      const nick = nickButton('nick', e.login, e.name, e.symbols);
       nick.style.color = nickColor(e.color, e.login);
       row.append(nick, e.action ? ' ' : ': ');
       if (e.bits) row.append(el('span', 'bits', `${e.bits} bits`));
@@ -260,10 +253,13 @@ function line(e) {
     }
     case 'join':
     case 'part':
-      row.append(el('b', '', e.k === 'join' ? 'Joined: ' : 'Left: '), nameList(e.names));
+      row.append(el('b', '', e.k === 'join' ? 'Joined: ' : 'Left: '), nameList(e.users));
       break;
     case 'ban':
-      row.append(e.duration ? `${e.name} was timed out for ${e.duration} s` : `${e.name} was banned`);
+      row.append(
+        nickButton('nick', e.login, e.name),
+        e.duration ? ` was timed out for ${e.duration} s` : ' was banned',
+      );
       break;
     default:
       appendText(row, e.text);
@@ -331,9 +327,9 @@ function renderUsers() {
     nodes.push(el('h3', '', `${GROUPS[i][0]} (${group.length})`));
     group.sort((a, b) => (a[0] < b[0] ? -1 : 1));
     for (const [login, name, symbols] of group) {
-      const button = nickButton('user', login, name);
-      if (symbols) button.prepend(el('span', 'sym', symbols));
-      nodes.push(button);
+      const node = nickButton('user', login, name, symbols);
+      if (symbols) node.prepend(el('span', 'sym', symbols));
+      nodes.push(node);
     }
   });
   if (active && !users.length) {
@@ -351,6 +347,7 @@ $('#filter').oninput = renderUsers;
 function open(name) {
   if (active === name && name) return;
   if (channels.has(active)) channels.get(active).draft = input.value;
+  closePerson();
   active = name;
   const ch = channels.get(name);
   if (ch) {
@@ -367,19 +364,47 @@ function open(name) {
   renderInput();
 }
 
+const tabs = $('#tabs');
+const drag = sortable(tabs, (moved) => {
+  if (moved) saveOrder([...tabs.children].map((tab) => tab.dataset.name));
+  else renderTabs();
+});
+
+function saveOrder(names) {
+  handlers.order({ channels: names });
+  api('order', { channels: names });
+}
+
+// With the keyboard: Ctrl+Shift+Left/Right moves the focused tab
+tabs.onkeydown = (event) => {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+  const name = event.target.closest('.tab')?.dataset.name;
+  if (!step || !name || !event.ctrlKey || !event.shiftKey) return;
+  event.preventDefault();
+  const names = [...channels.keys()];
+  const from = names.indexOf(name);
+  const to = from + step;
+  if (!names[to]) return;
+  [names[from], names[to]] = [names[to], names[from]];
+  saveOrder(names);
+  tabs.children[to].querySelector('.open').focus();
+};
+
 function renderTabs() {
-  $('#tabs').replaceChildren(...[...channels.values()].map((ch) => {
-    const select = el('button', 'open', `#${ch.name}`);
-    select.onclick = () => open(ch.name);
+  if (drag.dragging) return; // drawn again after the drop
+  tabs.replaceChildren(...[...channels.values()].map((ch) => {
+    const select = button(`#${ch.name}`, () => open(ch.name), 'open');
+    select.title = ch.joined ? 'Drag to move' : 'Not connected. Does this channel exist?';
     if (ch.name === active) select.setAttribute('aria-current', 'true');
-    if (!ch.joined) select.title = 'Not connected. Does this channel exist?';
-    const close = el('button', 'close', '×');
-    close.title = `Leave #${ch.name}`;
+    const close = button('\u00d7', () => {
+      if (confirm(`Close #${ch.name}? It will no longer be logged, unless another user has it open.`)) {
+        api('leave', { channel: ch.name });
+      }
+    }, 'close');
+    close.title = `Close #${ch.name}`;
     close.setAttribute('aria-label', close.title);
-    close.onclick = () => {
-      if (confirm(`Leave #${ch.name}? The channel will no longer be logged.`)) api('leave', { channel: ch.name });
-    };
     const tab = el('div', 'tab', select, close);
+    tab.dataset.name = ch.name;
     tab.classList.toggle('active', ch.name === active);
     tab.classList.toggle('unread', ch.unread);
     tab.classList.toggle('offline', !ch.joined);
@@ -398,52 +423,19 @@ function renderBanner() {
 function renderInput() {
   const ready = Boolean(active && account.login);
   input.disabled = !ready;
-  sendForm.querySelector('button').disabled = !ready;
+  $('#send-button').disabled = !ready;
+  $('#connect').hidden = !active || Boolean(account.login);
   input.placeholder = !active ? 'No channel open'
     : account.login ? `Message #${active} as ${account.login}`
-      : 'Log in with Twitch to write';
+      : 'Connect Twitch to write';
 }
 
 function renderAccount() {
-  $('#account').textContent = account.login ? `Log out ${account.login}` : 'Log in';
+  renderTwitch(account);
   renderInput();
   renderBanner();
-  const dialog = $('#login');
-  if (account.login) {
-    dialog.close();
-    return;
-  }
-  const body = $('#login-body');
-  if (!account.configured) {
-    body.replaceChildren(
-      el('p', '', 'Reading works without a login. To write, the container needs the client ID of a Twitch app in the variable TWITCH_CLIENT_ID. The README explains how to get one.'),
-    );
-  } else if (account.pending) {
-    const link = el('a', '', 'Open Twitch');
-    link.href = account.pending.url;
-    link.target = '_blank';
-    link.rel = 'noreferrer noopener';
-    body.replaceChildren(
-      el('p', '', link, ' and confirm this code:'),
-      el('p', 'code', account.pending.code),
-      el('p', '', 'This window closes by itself once you are logged in.'),
-    );
-  } else {
-    const start = el('button', '', 'Get a login code');
-    start.onclick = async () => {
-      start.disabled = true;
-      if (!await api('login')) start.disabled = false;
-    };
-    body.replaceChildren(...(account.error ? [el('p', '', account.error)] : []), start);
-  }
 }
-
-$('#account').onclick = () => {
-  if (!account.login) {
-    $('#login').showModal();
-    if (account.configured && !account.pending) api('login');
-  } else if (confirm(`Log out ${account.login}?`)) api('logout');
-};
+$('#connect').onclick = openAccount;
 
 $('#join').onsubmit = async (event) => {
   event.preventDefault();
@@ -475,5 +467,4 @@ sendForm.onsubmit = async (event) => {
 
 toggle('#toggle-joins', 'hide-joins', '1');
 toggle('#toggle-users', 'hide-users', matchMedia('(max-width: 720px)').matches ? '0' : '1');
-renderAccount();
 connect();

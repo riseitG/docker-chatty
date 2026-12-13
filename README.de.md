@@ -81,6 +81,9 @@ Ein eigener, kleiner Twitch-Client als echte Webseite, ohne Java und ohne übert
 - Chat lesen und schreiben, mehrere Kanäle, Twitch-Emotes
 - Nutzerliste auf der rechten Seite
 - Joins und Parts im Chat
+- Klick auf einen Namen zeigt den Account (Alter, Follower, Abo) und die Nachrichten der Person aus dem Log
+- Tabs lassen sich durch Ziehen verschieben (Touch: gedrückt halten, Tastatur: Strg+Umschalt+Pfeil)
+- Login-Seite mit mehreren Benutzern
 - Logs im selben Format und am selben Ort wie Chatty (`/config/chatty/logs/#kanal.log`), auch wenn kein Browser offen ist
 
 ```sh
@@ -95,20 +98,24 @@ Dazu gibt es eine [docker-compose.yml](web/docker-compose.yml) und ein [Unraid-T
 
 1. Unter [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps) eine Anwendung registrieren: Name beliebig, OAuth-Redirect-URL `http://localhost`, Client-Typ **Öffentlich** (Public).
 2. Die Client-ID als `TWITCH_CLIENT_ID` eintragen.
-3. Auf der Seite **Log in** anklicken und den Code bei Twitch bestätigen.
+3. Auf der Seite **Connect Twitch** anklicken und den Code bei Twitch bestätigen.
 
 | Variable | Standard | |
 |---|---|---|
+| `WEB_USERNAME` / `WEB_PASSWORD` | leer | Admin-Konto. Sind beide gesetzt, verlangt die Seite einen Login |
 | `TWITCH_CLIENT_ID` | leer | Client-ID der Twitch-App |
 | `LOG_JOINS_PARTS` | `0` | `1` = Joins und Parts auch ins Log schreiben (bei Chatty ebenfalls standardmäßig aus) |
 | `LOG_SPLIT` | `never` | `daily`, `weekly` oder `monthly` = getrennte Logdateien, wie Chattys Einstellung |
 
-`USER_ID`, `GROUP_ID`, `UMASK`, `TZ` und `WEB_AUTHENTICATION*` funktionieren wie oben beschrieben.
+`USER_ID`, `GROUP_ID`, `UMASK` und `TZ` funktionieren wie oben beschrieben.
+
+**Benutzer:** Das Konto aus `WEB_USERNAME` / `WEB_PASSWORD` ist immer Admin und lässt sich nur dort ändern, so kann man sich nicht aussperren. Admins können über den Knopf oben rechts weitere Benutzer anlegen, deaktivieren und löschen. Jeder Benutzer hat eigene Kanäle und einen eigenen Twitch-Login. Passwörter liegen als gesalzene Hashes in `/config/chatty-web/users.json`. Nach 5 Fehlversuchen wird eine Adresse für 15 Minuten gesperrt. Ist die Seite aus dem Internet erreichbar, zusätzlich HTTPS verwenden (siehe [oben](#zugriff-aus-dem-internet)).
 
 Gut zu wissen:
 
 - Um vorhandene Logs fortzuführen, denselben `/config`-Ordner wie die Desktop-Version verwenden, aber nicht beide gleichzeitig darauf laufen lassen. Sonst wird jede Nachricht doppelt geloggt.
 - Twitch meldet Joins und Parts gebündelt alle ein bis zwei Minuten. Für Kanäle mit mehr als 1000 Zuschauern gibt es keine vollständige Nutzerliste.
+- Account-Alter und Follower brauchen ein verbundenes Twitch-Konto. „Following since“ ist nur in Kanälen sichtbar, die man moderiert; schon früher verbundene Twitch-Konten müssen dafür einmal neu verbunden werden.
 - Chatbefehle wie `/ban` werden nicht unterstützt.
 
 ## Tags

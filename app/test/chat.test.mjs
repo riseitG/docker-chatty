@@ -12,7 +12,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'chatty-web-'));
 
 function setup(options) {
   const dir = tmp();
-  const log = new ChatLog({ dir, ...options });
+  const log = new ChatLog({ dir, channels: ['chan'], ...options });
   const irc = Object.assign(new EventEmitter(), { nick: 'justinfan1', join() {}, leave() {} });
   const chat = new Chat(irc, log);
   const out = [];
@@ -93,6 +93,28 @@ test('joins and parts stay out of the log by default, existing logs are continue
   await log.close();
   assert.doesNotMatch(read(), /JOIN/);
   assert.match(read(), /<bert> one[^]*Log closed[^]*<bert> two[^]*You have left #chan/);
+});
+
+test('a channel is only logged when switched on, otherwise recent messages are remembered', async () => {
+  const { chat, log, receive, read } = setup({ channels: [], joinsParts: true });
+  const say = (text) => receive(`:bert!bert@x PRIVMSG #chan :${text}`);
+  receive(...NAMES, ':cora!cora@x JOIN #chan');
+  say('one');
+  receive('@ban-duration=5 :tmi.twitch.tv CLEARCHAT #chan :bert');
+  assert.deepEqual(fs.readdirSync(log.dir), [], 'no file at all');
+  assert.deepEqual(chat.recent('chan', 'bert').map((m) => m.text ?? m.duration), ['one', 5]);
+  assert.equal(chat.snapshot('chan').logged, false);
+
+  await log.setEnabled('chan', true);
+  say('two');
+  await log.setEnabled('chan', false);
+  say('three');
+  await log.setEnabled('chan', true);
+  say('four');
+  await log.close();
+  assert.match(read(), /two[^]*Log closed[^]*Log started[^]*four/);
+  assert.doesNotMatch(read(), /one|three|JOIN|BAN/);
+  assert.deepEqual(chat.recent('chan', 'bert').map((m) => m.text ?? m.duration), ['one', 5, 'three']);
 });
 
 test('bans and deletions mark messages', async () => {

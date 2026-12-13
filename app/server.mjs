@@ -67,7 +67,8 @@ const authFile = path.join(dataDir, 'auth.json');
 const accounts = new Accounts({ dir: dataDir, username, password });
 const clients = new Set(); // {res, key, token}
 
-const savedChannels = readJson(stateFile, {}).channels ?? [];
+const saved = readJson(stateFile, {});
+const savedChannels = saved.channels ?? [];
 const savedLogins = readJson(authFile, {});
 // Files from before there were users contain the data of the admin directly
 const tabs = new Map(Array.isArray(savedChannels) ? [['', savedChannels]] : Object.entries(savedChannels));
@@ -85,6 +86,7 @@ function send(client, frame) {
 
 /** Channel messages only go to those who have the channel open. */
 function broadcast(data, key) {
+  if (!clients.size) return;
   const frame = `data: ${JSON.stringify(data)}\n\n`;
   for (const client of clients) {
     if (key !== undefined && client.key !== key) continue;
@@ -93,10 +95,14 @@ function broadcast(data, key) {
   }
 }
 
+function saveState() {
+  writeJson(stateFile, { logged: log.channels, channels: Object.fromEntries(tabs) });
+}
+
 function saveTabs(key, list) {
   if (list) tabs.set(key, list);
   else tabs.delete(key);
-  writeJson(stateFile, { channels: Object.fromEntries(tabs) });
+  saveState();
 }
 
 function twitchOf(key) {
@@ -128,6 +134,7 @@ function checkSessions() {
 
 const log = new ChatLog({
   dir: logDir,
+  channels: (saved.logged ?? []).filter(validChannel),
   split: LOG_SPLIT,
   joinsParts: enabled(env.LOG_JOINS_PARTS),
   onError: (err) => {
@@ -150,6 +157,15 @@ for (const name of new Set([...tabs.values()].flat())) chat.join(name);
 
 const validateLogins = () => [...logins.keys()].forEach((key) => twitchOf(key).validate());
 setInterval(validateLogins, HOUR).unref();
+/** Memory of the channels this person has open, and of the whole server */
+const memoryOf = (key) => ({
+  channels: Object.fromEntries(tabsOf(key).map((name) => [name, chat.memory(name)])),
+  total: process.memoryUsage.rss(),
+});
+setInterval(() => {
+  for (const key of new Set([...clients].map((c) => c.key))) broadcast({ t: 'memory', ...memoryOf(key) }, key);
+}, 15_000).unref();
+
 setInterval(() => {
   checkSessions();
   for (const client of clients) send(client, ': ping\n\n');
@@ -268,9 +284,15 @@ const actions = {
     }
     return { chat: chat.profile(channel, login), account, note };
   },
-  history(body, session) {
+  async history(body, session) {
     const { channel, login } = person(body, session);
-    return userHistory(logDir, channel, login, body.cursor);
+    const result = await userHistory(logDir, channel, login, body.cursor);
+    // The newest page also has what was not logged
+    if (!body.cursor) {
+      result.items.push(...chat.recent(channel, login));
+      result.items.sort((a, b) => (a.time < b.time ? -1 : Number(a.time > b.time)));
+    }
+    return result;
   },
   'twitch-login': (_, { key }) => twitchOf(key).startLogin(),
   'twitch-logout': (_, { key }) => twitchOf(key).logout(),
@@ -290,6 +312,15 @@ const notSelf = (username, user) => {
   if (String(username).toLowerCase() === user.key) throw new UserError('You cannot do this to your own account.');
 };
 const adminActions = {
+  // Admins only, because everyone shares the log files
+  async logging({ channel, enabled: on }, { user, key }) {
+    if (typeof on !== 'boolean' || !tabsOf(key).includes(channel)) throw new UserError('This channel is not open.');
+    const done = log.setEnabled(channel, on);
+    saveState();
+    console.log(`Log of #${channel} switched ${on ? 'on' : 'off'}${user.username ? ` by ${user.username}` : ''}`);
+    broadcast({ t: 'logging', c: channel, enabled: on });
+    await done;
+  },
   users: () => ({ users: accounts.list() }),
   async 'user-create'(body) {
     requireLogin();
@@ -355,6 +386,7 @@ const server = http.createServer(async (req, res) => {
       me: { ...Accounts.public(user), loginEnabled: accounts.enabled },
       account: twitchOf(user.key).state,
       channels: tabsOf(user.key).map((name) => chat.snapshot(name)),
+      memory: memoryOf(user.key),
     };
     res.write(`retry: 2000\ndata: ${JSON.stringify(snapshot)}\n\n`);
     const client = { res, key: user.key, token };

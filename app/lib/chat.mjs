@@ -1,10 +1,13 @@
 // Channel state: user lists, recent messages, and what goes into the log.
 import { EventEmitter } from 'node:events';
+import { logTime } from './logs.mjs';
+import { PROFILE_SIZE, USER_SIZE, eventSize, own, recentSize } from './size.mjs';
 
 const HISTORY = 500;
 const BATCH_TIME = 300; // Twitch reports joins/parts in bursts, show each burst as one line
 const CHATTER_TIMEOUT = 30 * 60_000;
-const MAX_PROFILES = 20_000; // per channel
+const MAX_PROFILES_SIZE = 16_000_000; // bytes per channel, then those who were quiet the longest are forgotten
+const MAX_RECENT = 50; // messages per person that are kept when the channel is not logged
 
 export const validChannel = (name) => /^[a-z0-9_]{1,25}$/.test(name);
 
@@ -30,7 +33,7 @@ export function parseEmotes(tag) {
     const [id, ranges] = part.split(':');
     for (const range of (ranges ?? '').split(',')) {
       const [start, end] = range.split('-').map(Number);
-      if (Number.isInteger(start) && Number.isInteger(end)) out.push([id, start, end]);
+      if (Number.isInteger(start) && Number.isInteger(end)) out.push([own(id), start, end]);
     }
   }
   return out.sort((a, b) => a[1] - b[1]);
@@ -57,13 +60,44 @@ export class Chat extends EventEmitter {
 
   snapshot(name) {
     const ch = this.#channels.get(name);
-    return { name, joined: ch.joined, events: ch.events, users: this.#userList(ch) };
+    return {
+      name, joined: ch.joined, logged: this.log.isEnabled(name), events: ch.events, users: this.#userList(ch),
+    };
   }
 
   /** What chat itself tells about someone: {name, symbols, id, color, months, messages, firstSeen} */
   profile(name, login) {
     const ch = this.#channels.get(name);
-    return { ...ch?.users.get(login), ...ch?.profiles.get(login) };
+    return { ...ch?.users.get(login), ...ch?.profiles.get(login), recent: undefined };
+  }
+
+  /** The latest messages and bans that are not in the log, same form as userHistory() */
+  recent(name, login) {
+    const recent = this.#channels.get(name)?.profiles.get(login)?.recent ?? [];
+    return recent.map(({ ts, ...item }) => ({ time: logTime(new Date(ts)), ...item }));
+  }
+
+  /** Estimated memory of a channel in bytes */
+  memory(name) {
+    const ch = this.#channels.get(name);
+    return ch.eventsSize + ch.recentSize + ch.users.size * USER_SIZE + ch.profiles.size * PROFILE_SIZE;
+  }
+
+  #remember(ch, login, item) {
+    const recent = ch.profiles.get(login)?.recent;
+    if (!recent || this.log.isEnabled(ch.name)) return;
+    const entry = { ts: Date.now(), ...item };
+    recent.push(entry);
+    ch.recentSize += recentSize(entry);
+    if (recent.length > MAX_RECENT) ch.recentSize -= recentSize(recent.shift());
+  }
+
+  #forgetOldest(ch) {
+    for (const [login, { recent }] of ch.profiles) {
+      if (ch.recentSize + ch.profiles.size * PROFILE_SIZE <= MAX_PROFILES_SIZE) return;
+      for (const item of recent) ch.recentSize -= recentSize(item);
+      ch.profiles.delete(login);
+    }
   }
 
   #userList(ch) {
@@ -79,6 +113,8 @@ export class Chat extends EventEmitter {
       events: [],
       users: new Map(), // login -> {name, symbols, listed, seen}
       profiles: new Map(), // login -> what the messages of this person said, also after they left
+      eventsSize: 0,
+      recentSize: 0,
       batch: null,
       batchTimer: null,
     });
@@ -105,7 +141,8 @@ export class Chat extends EventEmitter {
   #event(ch, event) {
     const e = { id: this.#nextId++, ts: Date.now(), ...event };
     ch.events.push(e);
-    if (ch.events.length > HISTORY) ch.events.shift();
+    ch.eventsSize += eventSize(e);
+    if (ch.events.length > HISTORY) ch.eventsSize -= eventSize(ch.events.shift());
     this.emit('out', { t: 'event', c: ch.name, e });
   }
 
@@ -149,17 +186,20 @@ export class Chat extends EventEmitter {
   }
 
   /** Twitch does not report joins for everyone, so people who write are added too. */
-  #touch(ch, login, tags) {
-    const name = tags['display-name']?.trim() || login;
+  #touch(ch, from, tags) {
+    const profile = ch.profiles.get(from);
+    const displayName = tags['display-name']?.trim() || from;
+    const login = profile?.login ?? own(from);
+    const name = profile?.name === displayName ? profile.name : own(displayName);
     const symbols = userSymbols(tags);
     const old = ch.users.get(login);
     ch.users.set(login, { name, symbols, listed: old?.listed ?? false, seen: Date.now() });
     if (old?.name !== name || old?.symbols !== symbols) {
       this.emit('out', { t: 'users', c: ch.name, add: [[login, name, symbols]] });
     }
-    const profile = ch.profiles.get(login);
     ch.profiles.delete(login); // keeps the most recent ones at the end
     ch.profiles.set(login, {
+      login,
       name,
       symbols,
       id: tags['user-id'],
@@ -167,9 +207,10 @@ export class Chat extends EventEmitter {
       months: Number(/(?:subscriber|founder)\/(\d+)/.exec(tags['badge-info'])?.[1]) || 0,
       firstSeen: profile?.firstSeen ?? Date.now(),
       messages: (profile?.messages ?? 0) + 1,
+      recent: profile?.recent ?? [],
     });
-    if (ch.profiles.size > MAX_PROFILES) ch.profiles.delete(ch.profiles.keys().next().value);
-    return { name, symbols };
+    this.#forgetOldest(ch);
+    return { login, name, symbols };
   }
 
   #expire() {
@@ -187,12 +228,13 @@ export class Chat extends EventEmitter {
     const target = { 353: params[2], 366: params[1] }[command] ?? params[0];
     const ch = this.#channels.get(target?.replace(/^#/, ''));
     if (!ch) return;
-    const text = params[1] ?? '';
+    const text = own(params[1] ?? '');
 
     switch (command) {
       case '353':
-        for (const login of params[3].split(' ')) {
-          if (!login || login === this.irc.nick) continue;
+        for (const entry of params[3].split(' ')) {
+          if (!entry || entry === this.irc.nick) continue;
+          const login = own(entry);
           ch.users.set(login, { name: login, symbols: '', ...ch.users.get(login), listed: true, seen: Date.now() });
         }
         break;
@@ -201,10 +243,10 @@ export class Chat extends EventEmitter {
         this.emit('out', { t: 'names', c: ch.name, joined: true, users: this.#userList(ch) });
         break;
       case 'JOIN':
-        if (nick !== this.irc.nick) this.#join(ch, nick);
+        if (nick !== this.irc.nick) this.#join(ch, own(nick));
         break;
       case 'PART':
-        if (nick !== this.irc.nick) this.#part(ch, nick);
+        if (nick !== this.irc.nick) this.#part(ch, own(nick));
         break;
       case 'ROOMSTATE':
         if (tags['room-id']) ch.roomId = tags['room-id'];
@@ -215,10 +257,10 @@ export class Chat extends EventEmitter {
       case 'USERNOTICE': {
         if (tags.login) this.#touch(ch, tags.login, tags);
         if (tags['msg-id'] === 'announcement') {
-          this.#info(ch, `[Announcement] ${tags['display-name'] || tags.login}: ${text}`);
+          this.#info(ch, own(`[Announcement] ${tags['display-name'] || tags.login}: ${text}`));
         } else {
           const parts = [tags['system-msg'], text && `[${text}]`].filter(Boolean);
-          if (parts.length) this.#info(ch, `[Notification] ${parts.join(' ')}`);
+          if (parts.length) this.#info(ch, own(`[Notification] ${parts.join(' ')}`));
         }
         break;
       }
@@ -233,6 +275,7 @@ export class Chat extends EventEmitter {
         const duration = Number(tags['ban-duration']) || 0;
         this.#markDeleted(ch, (e) => e.login === text);
         this.#event(ch, { k: 'ban', login: text, name: ch.users.get(text)?.name ?? text, duration });
+        this.#remember(ch, text, { ban: true, duration });
         this.log.compact(ch.name, 'BAN', duration ? `${text} (${duration}s)` : text);
         break;
       }
@@ -243,14 +286,14 @@ export class Chat extends EventEmitter {
     }
   }
 
-  #message(ch, login, raw, tags) {
-    const { name, symbols } = this.#touch(ch, login, tags);
+  #message(ch, from, raw, tags) {
+    const { login, name, symbols } = this.#touch(ch, from, tags);
     const action = /^\x01ACTION ([^\x01]*)\x01?$/.exec(raw);
-    const text = action ? action[1] : raw;
+    const text = action ? own(action[1]) : raw;
     const bits = Number(tags.bits) || 0;
     this.#event(ch, {
       k: 'msg',
-      mid: tags.id,
+      mid: own(tags.id),
       login,
       name,
       symbols,
@@ -260,6 +303,7 @@ export class Chat extends EventEmitter {
       action: action ? true : undefined,
       bits: bits || undefined,
     });
+    this.#remember(ch, login, { text, action: Boolean(action) });
     // Localized names (e.g. Japanese) are followed by the login name, as in Chatty
     const regular = name.toLowerCase() === login;
     if (bits) this.log.line(ch.name, `BITS: ${regular ? name : login} (${bits})`);

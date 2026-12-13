@@ -13,6 +13,8 @@ const dark = matchMedia('(prefers-color-scheme: dark)');
 const channels = new Map(); // name -> {name, joined, events, users: Map(login -> [login, name, symbols]), unread, draft}
 let active = null;
 let account = { configured: false, login: null, pending: null, error: '' }; // Twitch
+let memory = { channels: {}, total: 0 }; // bytes
+let admin = false; // may switch the log
 let online = false; // browser <-> server
 let connected = false; // server <-> Twitch
 let follow = true; // keep scrolled to the newest line
@@ -74,8 +76,10 @@ const handlers = {
       channels.set(c.name, { ...toChannel(c), unread: before?.unread ?? false, draft: before?.draft ?? '' });
     }
     connected = m.connected;
+    memory = m.memory;
     account = m.account;
     renderMe(m.me);
+    admin = m.me.role === 'admin';
     const wanted = active ?? load('channel', '');
     if (channels.has(active)) channels.get(active).draft = input.value;
     active = null;
@@ -134,6 +138,14 @@ const handlers = {
   account(m) {
     account = m.account;
     renderAccount();
+  },
+  memory(m) {
+    memory = m;
+    renderMemory();
+  },
+  logging(m, ch) {
+    ch.logged = m.enabled;
+    if (m.c === active) renderLog();
   },
   error(m) { showError(m.text); },
 };
@@ -208,6 +220,7 @@ function nickButton(className, login, name, symbols) {
     login,
     name,
     symbols: channels.get(active)?.users.get(login)?.[2] ?? symbols,
+    logged: channels.get(active)?.logged,
     onMention: account.login ? () => mention(login, name) : null,
   }), className);
   if (name.toLowerCase() !== login) node.title = login;
@@ -362,6 +375,7 @@ function open(name) {
   renderLines();
   renderUsers();
   renderInput();
+  renderLog();
 }
 
 const tabs = $('#tabs');
@@ -390,14 +404,30 @@ tabs.onkeydown = (event) => {
   tabs.children[to].querySelector('.open').focus();
 };
 
+function formatSize(bytes) {
+  if (bytes < 1e6) return `${Math.ceil(bytes / 1000)} KB`;
+  return `${(bytes / 1e6).toFixed(1)} MB`;
+}
+
+/** Only changes the texts, so that the tabs need not be built again. */
+function renderMemory() {
+  for (const tab of tabs.children) {
+    const bytes = memory.channels[tab.dataset.name];
+    tab.querySelector('.memory').textContent = bytes === undefined ? '' : formatSize(bytes);
+    tab.title = bytes === undefined ? '' : `Memory: about ${formatSize(bytes)} for this channel, ${formatSize(memory.total)} for the whole server`;
+  }
+}
+
 function renderTabs() {
   if (drag.dragging) return; // drawn again after the drop
   tabs.replaceChildren(...[...channels.values()].map((ch) => {
     const select = button(`#${ch.name}`, () => open(ch.name), 'open');
-    select.title = ch.joined ? 'Drag to move' : 'Not connected. Does this channel exist?';
+    select.append(el('span', 'memory'));
+    if (!ch.joined) select.title = 'Not connected. Does this channel exist?';
     if (ch.name === active) select.setAttribute('aria-current', 'true');
     const close = button('\u00d7', () => {
-      if (confirm(`Close #${ch.name}? It will no longer be logged, unless another user has it open.`)) {
+      const note = ch.logged ? ' It will no longer be logged, unless another user has it open.' : '';
+      if (confirm(`Close #${ch.name}?${note}`)) {
         api('leave', { channel: ch.name });
       }
     }, 'close');
@@ -410,7 +440,25 @@ function renderTabs() {
     tab.classList.toggle('offline', !ch.joined);
     return tab;
   }));
+  renderMemory();
 }
+
+/** Whether the open channel is written to the log files. Only admins can switch it. */
+function renderLog() {
+  const ch = channels.get(active);
+  const control = $('#log');
+  control.hidden = !ch;
+  if (!ch) return;
+  control.textContent = ch.logged ? 'Log: on' : 'Log: off';
+  control.setAttribute('aria-pressed', Boolean(ch.logged));
+  control.disabled = !admin;
+  const state = ch.logged ? `#${ch.name} is written to the log files.` : `#${ch.name} is not logged.`;
+  control.title = `${state} ${admin ? `Click to switch ${ch.logged ? 'off' : 'on'}.` : 'Only admins can change this.'}`;
+}
+$('#log').onclick = () => {
+  const ch = channels.get(active);
+  api('logging', { channel: ch.name, enabled: !ch.logged });
+};
 
 function renderBanner() {
   const text = notice

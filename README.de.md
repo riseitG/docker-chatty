@@ -8,7 +8,7 @@ Twitch-Chat als Webseite für den Heimserver, nach dem Vorbild des Desktop-Clien
 
 - Chat lesen und schreiben, mehrere Kanäle, Twitch-Emotes
 - Nutzerliste auf der rechten Seite, Joins und Parts im Chat
-- Klick auf einen Namen zeigt den Account (Alter, Follower, Abo) und die Nachrichten der Person
+- Klick auf einen Namen zeigt den Account (Alter, Follower, Abo) und die Nachrichten der Person, die sich filtern lassen
 - Logs pro Kanal, im selben Format und am selben Ort wie die Desktop-App Chatty
 - Tabs lassen sich durch Ziehen verschieben (Touch: gedrückt halten, Tastatur: Strg+Umschalt+Pfeil)
 - Login-Seite mit mehreren Benutzern, jeder mit eigenen Kanälen und eigenem Twitch-Konto

@@ -3,7 +3,7 @@ import { $, appendText, button, el, link, request } from './ui.js';
 
 const DAY = 86_400_000;
 const panel = $('#person');
-let current = null; // {channel, login, list, loaded}
+let current = null; // {channel, login, list, loaded, filter}
 
 function ago(date) {
   const days = Math.floor((Date.now() - date) / DAY);
@@ -46,16 +46,23 @@ function entry(item) {
   return row;
 }
 
-function dayHeadings(list) {
-  for (const heading of list.querySelectorAll('h3')) heading.remove();
+/** Shows the loaded entries that match the filter, with a heading per day. */
+function update({ list, filter }) {
+  for (const node of list.querySelectorAll('h3, .none')) node.remove();
+  const text = filter.value.trim().toLowerCase();
   let last = '';
+  let found = false;
   for (const row of list.querySelectorAll('.entry')) {
+    row.hidden = !row.lastChild.textContent.toLowerCase().includes(text);
+    if (row.hidden) continue;
+    found = true;
     const { day } = row.dataset;
     if (!day || day === last) continue;
     last = day;
     const [y, m, d] = day.split('-').map(Number);
     row.before(el('h3', '', new Date(y, m - 1, d).toLocaleDateString([], { dateStyle: 'full' })));
   }
+  if (!found) list.append(el('p', 'none', text ? 'No loaded message matches.' : 'No messages found.'));
 }
 
 /** Adds what the person writes while the window is open. */
@@ -64,11 +71,10 @@ export function personEvent(channel, e) {
   if (e.k !== 'msg' && e.k !== 'ban') return;
   const { list } = current;
   const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-  list.querySelector('.none')?.remove();
   list.append(entry({
     time: logTime(new Date(e.ts)), text: e.text, action: e.action, ban: e.k === 'ban', duration: e.duration,
   }));
-  dayHeadings(list);
+  update(current);
   if (atEnd) list.scrollTop = list.scrollHeight;
 }
 
@@ -87,13 +93,9 @@ async function loadHistory(view, cursor) {
   if (current !== view) return;
   const fromEnd = list.scrollHeight - list.scrollTop;
   older?.remove();
-  list.querySelector('.none')?.remove();
   list.prepend(...result.items.map(entry));
   if (result.cursor) list.prepend(button('Load older messages', () => loadHistory(view, result.cursor), 'older'));
-  if (!list.querySelector('.entry')) {
-    list.append(el('p', 'none', result.cursor ? 'Nothing found so far.' : 'No messages found.'));
-  }
-  dayHeadings(list);
+  update(view);
   list.scrollTop = list.scrollHeight - (cursor ? fromEnd : 0);
   view.loaded = true;
 }
@@ -131,13 +133,23 @@ export async function openPerson({ channel, login, name, symbols = '', logged, o
   const actions = el('div', 'person-actions', link('Twitch profile', `https://www.twitch.tv/${login}`));
   if (onMention) actions.prepend(button('Mention', onMention));
   const list = el('div', 'history');
-  panel.replaceChildren(head, info, actions, list);
+  const filter = el('input', 'history-filter');
+  filter.type = 'search';
+  filter.placeholder = 'Filter messages';
+  filter.setAttribute('aria-label', 'Filter messages');
+  filter.autocomplete = 'off';
+  panel.replaceChildren(head, info, actions, filter, list);
   if (!logged) list.before(el('p', 'note unlogged', 'This channel is not logged. New messages are only kept until the server restarts.'));
   panel.setAttribute('aria-label', `Information about ${name}`);
   panel.hidden = false;
 
-  const view = { channel, login, list, loaded: false };
+  const view = { channel, login, list, loaded: false, filter };
   current = view;
+  filter.oninput = () => {
+    if (!view.loaded) return; // applied when the messages arrive
+    update(view);
+    list.scrollTop = list.scrollHeight;
+  };
   loadHistory(view, null);
   try {
     const result = await request('user', { channel, login });
@@ -156,5 +168,7 @@ export async function openPerson({ channel, login, name, symbols = '', logged, o
 }
 
 addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !panel.hidden && !$('dialog[open]')) closePerson();
+  if (event.key !== 'Escape' || panel.hidden || $('dialog[open]')) return;
+  if (event.target === current.filter && current.filter.value) return; // only empties the field
+  closePerson();
 });

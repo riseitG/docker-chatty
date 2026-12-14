@@ -79,8 +79,12 @@ header {
 
 /* Chat */
 main { position: relative; display: flex; flex: 1; min-height: 0; }
-#chat { position: relative; display: flex; flex: 1; min-width: 0; }
-#lines { flex: 1; min-width: 0; padding: 6px 0; overflow-y: auto; overflow-x: hidden; outline-offset: -2px; }
+#chat { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; }
+#chat-head { display: flex; align-items: center; justify-content: end; gap: 10px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+#chat-filter { width: 220px; }
+#chat-filter:not(:placeholder-shown) { border-color: var(--accent); }
+#no-match { color: var(--muted); }
+#lines { flex: 1; min-height: 0; padding: 6px 0; overflow-y: auto; overflow-x: hidden; outline-offset: -2px; }
 .row { padding: 2px 12px; overflow-wrap: anywhere; }
 .row:hover { background: var(--panel); }
 .row time { margin-right: 7px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -152,13 +156,13 @@ main { position: relative; display: flex; flex: 1; min-height: 0; }
 /* Person */
 #person {
   position: absolute;
-  top: 8px;
+  top: 54px; /* below the chat filter */
   right: 228px;
   z-index: 2;
   display: flex;
   flex-direction: column;
   width: min(400px, calc(100% - 244px));
-  height: calc(100% - 16px);
+  height: calc(100% - 62px);
   max-height: 620px;
   border: 1px solid var(--line);
   border-radius: 8px;

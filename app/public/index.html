@@ -30,6 +30,10 @@
 
   <main>
     <section id="chat" aria-label="Chat">
+      <div id="chat-head">
+        <span id="no-match" hidden>No loaded message matches.</span>
+        <input id="chat-filter" type="search" placeholder="Filter messages" aria-label="Filter messages by text or name" autocomplete="off">
+      </div>
       <div id="lines" tabindex="0"></div>
       <div id="empty" hidden>
         <p><strong>No channel open</strong></p>

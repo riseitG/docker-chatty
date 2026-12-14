@@ -252,6 +252,7 @@ function line(e) {
   time.title = at.toLocaleString();
   const row = el('div', `row ${e.k}`, time);
   row.dataset.id = e.id;
+  row.event = e;
   switch (e.k) {
     case 'msg': {
       if (e.symbols) row.append(el('span', 'sym', e.symbols));
@@ -280,10 +281,30 @@ function line(e) {
   return row;
 }
 
+// --- Filter: only looks at the loaded lines, in the browser -------------------
+
+const filterField = $('#chat-filter');
+let filterChannel = null;
+
+const matches = (e, text) => !text
+  || [e.name, e.login, e.text, ...(e.users ?? []).flat()].some((part) => part?.toLowerCase().includes(text));
+
+function applyFilter(rows = lines.children) {
+  const text = filterField.value.trim().toLowerCase();
+  for (const row of rows) row.hidden = !matches(row.event, text);
+  $('#no-match').hidden = !text || Boolean(lines.querySelector('.row:not([hidden])'));
+}
+filterField.oninput = () => {
+  applyFilter();
+  toBottom();
+};
+
 const toBottom = () => { lines.scrollTop = lines.scrollHeight; };
 
 function addLine(e) {
-  lines.append(line(e));
+  const row = line(e);
+  lines.append(row);
+  applyFilter([row]);
   // While someone reads older messages, removing lines would move the text
   if (follow) {
     while (lines.childElementCount > MAX_LINES) lines.firstElementChild.remove();
@@ -293,6 +314,7 @@ function addLine(e) {
 
 function renderLines() {
   lines.replaceChildren(...(channels.get(active)?.events ?? []).map(line));
+  applyFilter();
   follow = true;
   $('#latest').hidden = true;
   toBottom();
@@ -370,6 +392,9 @@ function open(name) {
   input.value = ch?.draft ?? '';
   document.title = name ? `#${name} - Chatty` : 'Chatty';
   $('#empty').hidden = Boolean(name);
+  $('#chat-head').hidden = !name;
+  if (name !== filterChannel) filterField.value = ''; // but keep it after a reconnect
+  filterChannel = name;
   $('#user-list').scrollTop = 0;
   renderTabs();
   renderLines();

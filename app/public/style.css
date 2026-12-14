@@ -179,6 +179,7 @@ main { position: relative; display: flex; flex: 1; min-height: 0; }
 .facts p { margin: 8px 0 0; }
 .facts .description { max-height: 4.4em; overflow-y: auto; }
 .note { color: var(--muted); }
+.history-filter { flex: none; margin: 10px 12px 0; }
 .unlogged { margin: 0; padding: 8px 12px 0; font-size: 12px; }
 .history { flex: 1; min-height: 0; padding: 8px 12px; overflow-y: auto; }
 .history h3 { margin: 10px 0 2px; color: var(--muted); font-size: 12px; font-weight: 600; }

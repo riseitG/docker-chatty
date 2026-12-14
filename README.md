@@ -8,7 +8,7 @@ Twitch chat as a web page for your home server, modelled on the desktop client [
 
 - Read and write in chat, several channels, Twitch emotes
 - User list on the right, joins and parts in the chat
-- Click a name to see the account (age, followers, subscription) and the person's messages
+- Click a name to see the account (age, followers, subscription) and the person's messages, which can be filtered
 - Logs per channel, in the same format and location as the Chatty desktop app
 - Tabs can be moved by dragging (touch: press and hold, keyboard: Ctrl+Shift+arrow)
 - Login page with several users, each with their own channels and Twitch account

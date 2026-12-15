@@ -30,12 +30,20 @@
 
   <main>
     <section id="chat" aria-label="Chat">
-      <div id="lines" tabindex="0"></div>
-      <div id="empty" hidden>
-        <p><strong>No channel open</strong></p>
-        <p>Enter a Twitch channel name at the top. The channel stays connected even when this page is closed.</p>
+      <div id="chat-body">
+        <div id="lines" tabindex="0"></div>
+        <div id="empty" hidden>
+          <p><strong>No channel open</strong></p>
+          <p>Enter a Twitch channel name at the top. The channel stays connected even when this page is closed.</p>
+        </div>
+        <button id="latest" hidden>Jump to latest</button>
       </div>
-      <button id="latest" hidden>Jump to latest</button>
+
+      <form id="send">
+        <input name="text" aria-label="Message" autocomplete="off" maxlength="500">
+        <button id="connect" type="button" hidden>Connect Twitch</button>
+        <button id="send-button">Send</button>
+      </form>
     </section>
 
     <aside id="users" aria-label="Users">
@@ -48,12 +56,6 @@
 
     <section id="person" hidden></section>
   </main>
-
-  <form id="send">
-    <input name="text" aria-label="Message" autocomplete="off" maxlength="500">
-    <button id="connect" type="button" hidden>Connect Twitch</button>
-    <button id="send-button">Send</button>
-  </form>
 
   <dialog id="account-dialog" aria-label="Account">
     <p id="whoami"></p>

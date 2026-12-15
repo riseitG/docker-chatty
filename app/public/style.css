@@ -79,7 +79,9 @@ header {
 
 /* Chat */
 main { position: relative; display: flex; flex: 1; min-height: 0; }
-#chat { position: relative; display: flex; flex: 1; min-width: 0; }
+/* The input belongs to the chat column, so the user list reaches down to the bottom */
+#chat { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+#chat-body { position: relative; display: flex; flex: 1; min-height: 0; }
 #lines { flex: 1; min-width: 0; padding: 6px 0; overflow-y: auto; overflow-x: hidden; outline-offset: -2px; }
 .row { padding: 2px 12px; overflow-wrap: anywhere; }
 .row:hover { background: var(--panel); }
